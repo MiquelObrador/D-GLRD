@@ -19,7 +19,6 @@ ENV/
 # Project specific directories (data, cache, and results)
 benchmark_results/
 cache/
-datasets/
 layer_cache/
 results/
 results_remapping/

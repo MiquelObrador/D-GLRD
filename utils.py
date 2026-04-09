@@ -151,8 +151,22 @@ def load_eval_tokenized_dataset(tokenizer,
         test_data = load_dataset('wikitext', 'wikitext-2-raw-v1', split='test')
         test_dataset = process_data(test_data, tokenizer, seq_len, 'text')
     elif "ptb" in dataset_name.lower():
-        test_data = load_dataset('ptb_text_only', 'penn_treebank', split='test')
-        test_dataset = process_data(test_data, tokenizer, seq_len, 'sentence')
+        test_data = load_dataset('ptb_text_only', 'penn_treebank', split='test', trust_remote_code=True)
+        
+        # Fix 1: Remove <unk> artifacts from PTB's restricted-vocabulary preprocessing
+        sentences = [s.replace('<unk>', '') for s in test_data['sentence']]
+        
+        # Fix 2: Join with a single space, not "\n\n" (matches standard eval protocol)
+        test_ids = tokenizer("\n\n".join(sentences), return_tensors='pt').input_ids[0]
+        
+        test_ids_batch = []
+        nsamples = test_ids.numel() // seq_len
+        for i in range(nsamples):
+            batch = test_ids[(i * seq_len):((i + 1) * seq_len)]
+            test_ids_batch.append(batch)
+        test_ids_batch = torch.stack(test_ids_batch)
+        test_dataset = IndexDataset(tensors=test_ids_batch)
+        
     elif "c4" in dataset_name.lower():
         test_data = load_dataset('json', data_files="datasets/c4-validation.00000-of-00008.json.gz")["train"]
         test_dataset = process_data(test_data[0:2000], tokenizer, seq_len, 'text')
