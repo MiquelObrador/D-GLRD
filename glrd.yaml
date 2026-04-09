@@ -151,7 +151,7 @@ dependencies:
       - async-timeout==5.0.1
       - attrs==25.1.0
       - auto-gptq==0.7.1
-      - bitsandbytes==0.45.5
+      - bitsandbytes
       - certifi==2025.1.31
       - chardet==5.2.0
       - charset-normalizer==3.4.1
@@ -255,7 +255,7 @@ dependencies:
       - threadpoolctl==3.6.0
       - tokenizers==0.21.0
       - tomli==2.2.1
-      - torch==2.7.0
+      - torch
       - torchaudio
       - torchvision
       - tqdm==4.67.1
