@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# OS generated files
+.DS_Store
+
+# Project specific directories (data, cache, and results)
+benchmark_results/
+cache/
+datasets/
+layer_cache/
+results/
+results_remapping/
+
+# Large model files / weights and outputs
+*.pt
+*.bin
+*.safetensors

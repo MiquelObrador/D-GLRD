@@ -1,0 +1,220 @@
+# SVD MODELS
+
+import torch.nn as nn
+import torch
+from modules import SVDLinearLayer, DobiSVDLinearLayer
+from utils import replace_module_by_name, get_truncate, get_dobi_truncate
+from tqdm import tqdm
+from quantize_llm import quantize_linear_layer
+import math
+
+class SVDModel(nn.Module):
+    def __init__(self, model, ratio=0.6, low_rank_dict=None):
+        super(SVDModel, self).__init__()
+        self.model = model
+        self.ratio = ratio
+        self.low_rank_dict = low_rank_dict
+
+    def forward(self, *args, **kwargs):
+        return self.model(*args, **kwargs)
+    
+    @classmethod
+    def load_model(cls, model, ratio=0.6, 
+                   model_path=None, 
+                   quantization_bits=None, 
+                   low_rank_dict=None,
+                    SEQLEN=2048):
+        instance = cls(model, ratio, low_rank_dict)
+        
+        print(f"Loading model from {model_path}")
+        model_file = torch.load(model_path, map_location='cpu')
+        
+        state_dict = None
+        compressed_layers = None
+        
+        if isinstance(model_file, dict):
+            if 'model_state_dict' in model_file:
+                state_dict = model_file['model_state_dict']
+                compressed_layers = model_file.get('compressed_layers', None)
+            else:
+                state_dict = model_file
+        else:
+            state_dict = model_file
+
+        # Pre-collect all linear layers to replace (excluding lm_head)
+        modules_to_replace = [] 
+        for name, module in model.named_modules():
+            if isinstance(module, nn.Linear) and name != "lm_head":
+                is_compressed = False
+                if compressed_layers is not None:
+                    if name in compressed_layers:
+                        is_compressed = True
+                else:
+                    # Fallback: check if state_dict has SVD keys for this layer
+                    u_key = f"{name}.u_linear.weight"
+                    if u_key in state_dict:
+                        is_compressed = True
+                
+                if is_compressed:
+                    modules_to_replace.append((name, module))
+        
+        # Replace original modules with SVD modules
+        for name, module in tqdm(modules_to_replace, desc="Replacing modules"):
+            # Get the original weights and bias
+            W = module.weight.data
+            b = module.bias.data if module.bias is not None else None
+            
+            out_features, in_features = W.shape
+            
+            # Determine the low rank
+            u_key = f"{name}.u_linear.weight"
+            if u_key in state_dict:
+                 rank = state_dict[u_key].shape[1]
+                 low_rank = rank
+            elif low_rank_dict is not None and name in low_rank_dict:
+                gamma = low_rank_dict[name]
+                m,n = out_features, in_features
+                cut = min(n,m) / SEQLEN
+                rank_step = 32
+                if cut > 1:
+                    low_rank = int(min(m, n, max(1, cut*math.ceil(gamma)))) + (rank_step//2)
+                    low_rank = low_rank // rank_step * rank_step
+                else:
+                    low_rank = int(min(m, n, max(1, math.ceil(gamma)))) + (rank_step//2)
+                    low_rank = low_rank // rank_step * rank_step
+            else:
+                low_rank = get_truncate(in_features, out_features, ratio)
+            # SVD needs a vt parameter and a u_parameter, we can create a dummy ones to initialize the SVD layer and the load the weights later
+            # Create dummy parameters for SVD layer
+            vt_parameter = torch.empty(low_rank, in_features, device='meta')
+            u_parameter = torch.empty(out_features, low_rank, device='meta')
+            # Create the SVD layer
+            svd_layer = SVDLinearLayer(
+                vt_parameter=vt_parameter,
+                u_parameter=u_parameter,
+                bias=b,
+                from_savepoint=True
+            )
+        
+            # Replace the original layer with the SVD layer
+            replace_module_by_name(model, name, svd_layer)
+            
+        # Load the model state dict
+        
+        if quantization_bits is not None:
+            # Pre-collect modules for quantization
+            modules_to_quantize = [
+                (name, module) for name, module in model.named_modules()
+                if isinstance(module, nn.Linear) and name != "lm_head"
+            ]
+            
+            for name, module in tqdm(modules_to_quantize, desc="Quantizing layers"):
+                # Create the quantized layer
+                qlayer = quantize_linear_layer(module, 
+                                               bits=quantization_bits, 
+                                               threshold=6.0,
+                                               from_savepoint=True)
+                
+                # Replace the original layer with the quantized layer
+                replace_module_by_name(model, name, qlayer)
+        
+        instance.model.load_state_dict(state_dict, strict=False)
+        instance.model.eval()
+        
+        return instance.model
+
+    @classmethod
+    def load_dobi_model(cls, model, ratio=0.6, 
+                   model_path=None, 
+                   quantization_bits=None, 
+                   low_rank_dict=None,
+                   SEQLEN=2048):
+        instance = cls(model, ratio, low_rank_dict)
+        
+        print(f"Loading Dobi model from {model_path}")
+        model_file = torch.load(model_path, map_location='cpu')
+        
+        state_dict = None
+        compressed_layers = None
+        
+        if isinstance(model_file, dict):
+            if 'model_state_dict' in model_file:
+                state_dict = model_file['model_state_dict']
+                compressed_layers = model_file.get('compressed_layers', None)
+            else:
+                state_dict = model_file
+        else:
+            state_dict = model_file
+
+        # Pre-collect all linear layers to replace (excluding lm_head)
+        modules_to_replace = [] 
+        for name, module in model.named_modules():
+            if isinstance(module, nn.Linear) and name != "lm_head":
+                is_compressed = False
+                if compressed_layers is not None:
+                    if name in compressed_layers:
+                        is_compressed = True
+                else:
+                    # Fallback: check if state_dict has SVD keys for this layer
+                    u_key = f"{name}.packed_u"
+                    if u_key in state_dict:
+                        is_compressed = True
+                
+                if is_compressed:
+                    modules_to_replace.append((name, module))
+        
+        # Replace original modules with SVD modules
+        for name, module in tqdm(modules_to_replace, desc="Replacing modules with DobiSVD"):
+            W = module.weight.data
+            b = module.bias.data if module.bias is not None else None
+            
+            out_features, in_features = W.shape
+            
+            # Determine the low rank
+            u_key = f"{name}.us_quan"
+            if u_key in state_dict:
+                 rank = state_dict[u_key].shape[0]
+                 low_rank = rank
+            elif low_rank_dict is not None and name in low_rank_dict:
+                gamma = low_rank_dict[name]
+                m,n = out_features, in_features
+                cut = min(n,m) / SEQLEN
+                rank_step = 32
+                if cut > 1:
+                    low_rank = int(min(m, n, max(1, cut*math.ceil(gamma)))) + (rank_step//2)
+                    low_rank = low_rank // rank_step * rank_step
+                else:
+                    low_rank = int(min(m, n, max(1, math.ceil(gamma)))) + (rank_step//2)
+                    low_rank = low_rank // rank_step * rank_step
+            else:
+                low_rank = get_dobi_truncate(in_features, out_features, ratio)
+            
+            vt_parameter = torch.empty(low_rank, in_features, device='meta')
+            u_parameter = torch.empty(out_features, low_rank, device='meta')
+            
+            svd_layer = DobiSVDLinearLayer(
+                vt_parameter=vt_parameter,
+                u_parameter=u_parameter,
+                bias=b,
+                from_savepoint=True
+            )
+        
+            replace_module_by_name(model, name, svd_layer)
+            
+        if quantization_bits is not None:
+            modules_to_quantize = [
+                (name, module) for name, module in model.named_modules()
+                if isinstance(module, nn.Linear) and name != "lm_head"
+            ]
+            
+            for name, module in tqdm(modules_to_quantize, desc="Quantizing layers"):
+                qlayer = quantize_linear_layer(module, 
+                                               bits=quantization_bits, 
+                                               threshold=6.0,
+                                               from_savepoint=True)
+                replace_module_by_name(model, name, qlayer)
+        
+        instance.model.load_state_dict(state_dict, strict=False)
+        instance.model.eval()
+        
+        return instance.model
