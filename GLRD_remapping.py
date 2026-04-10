@@ -3,9 +3,9 @@ from torch import nn
 import copy
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers.activations import ACT2FN
-from utils import (replace_module_by_name, get_calib_train_data,
+from utils.utils import (replace_module_by_name, get_calib_train_data,
                    get_dobi_truncate, get_unique_path, load_eval_tokenized_dataset)
-from modules import DobiSVDLinearLayer, FastHybridLoss
+from modules.modules import DobiSVDLinearLayer, FastHybridLoss
 from tqdm import tqdm
 import os
 import argparse

@@ -2,10 +2,10 @@
 
 import torch.nn as nn
 import torch
-from modules import SVDLinearLayer, DobiSVDLinearLayer
-from utils import replace_module_by_name, get_truncate, get_dobi_truncate
+from modules.modules import SVDLinearLayer, DobiSVDLinearLayer
+from utils.utils import replace_module_by_name, get_truncate, get_dobi_truncate
 from tqdm import tqdm
-from quantize_llm import quantize_linear_layer
+from utils.quantize_llm import quantize_linear_layer
 import math
 
 class SVDModel(nn.Module):

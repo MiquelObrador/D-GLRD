@@ -7,7 +7,7 @@ import numpy as np
 from tqdm import tqdm
 import json    
 
-from utils import load_eval_tokenized_dataset
+from utils.utils import load_eval_tokenized_dataset
 
 
 def evaluate_perplexity(model, data_loader, batch_size, seq_len):

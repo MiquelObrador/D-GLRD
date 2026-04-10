@@ -7,7 +7,7 @@ import re
 import os
 import bitsandbytes as bnb
 from bitsandbytes.nn import Linear8bitLt, Linear4bit
-from utils import replace_module_by_name
+from utils.utils import replace_module_by_name
 from tqdm import tqdm
 
 def quantize_linear_layer(layer: nn.Linear, bits: int, threshold: float,
@@ -147,6 +147,6 @@ def main():
 
 if __name__ == "__main__":
     from transformers import AutoModelForCausalLM, AutoTokenizer
-    from svdmodels import SVDModel
-    from utils import load_wikitext
+    from modules.svdmodels import SVDModel
+    from utils.utils import load_wikitext
     main()

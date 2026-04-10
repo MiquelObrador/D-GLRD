@@ -14,8 +14,8 @@ os.environ["SSL_CERT_FILE"] = "/etc/ssl/certs/ca-certificates.crt"
 os.environ["REQUESTS_CA_BUNDLE"] = "/etc/ssl/certs/ca-certificates.crt"
 
 
-from svdmodels import SVDModel
-from utils import load_eval_tokenized_dataset
+from modules.svdmodels import SVDModel
+from utils.utils import load_eval_tokenized_dataset
 
 
 def evaluate_perplexity(model, data_loader, batch_size, seq_len):

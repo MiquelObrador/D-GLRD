@@ -2,9 +2,9 @@ import torch
 from torch import nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers.activations import ACT2FN
-from utils import (replace_module_by_name, get_calib_train_data,
+from utils.utils import (replace_module_by_name, get_calib_train_data,
                    get_truncate, load_eval_tokenized_dataset)
-from modules import SVDLinearLayer, FastHybridLoss
+from modules.modules import SVDLinearLayer, FastHybridLoss
 from tqdm import tqdm
 import os
 import argparse
@@ -444,7 +444,6 @@ for block_idx, block in enumerate(tqdm(transformer_blocks, desc="Processing Tran
     noisy_hidden_states = next_noisy_states 
     
     del next_clean_states, next_noisy_states
-    # FIX: release teacher block memory after use
     del teacher_block
     block.to('cpu')
     gc.collect()
@@ -456,11 +455,9 @@ else:
     del clean_hidden_states, layer_kwargs, layer_args
 gc.collect()
 
-print("\n--- Layer-wise Calibration Complete ---")
-
-print("\n--- Phase 3: Finalization & Evaluation ---")
-
 torch.save({'model_state_dict': model.state_dict(), 'compressed_layers': completed_layers}, save_path)
+
+print("\n--- Layer-wise Calibration Complete ---")
 
 # --- End Performance Tracking ---
 end_time = time.perf_counter()
@@ -483,27 +480,7 @@ if torch.cuda.is_available():
     print(f"Peak VRAM Reserved   : {peak_vram_reserved:.2f} GB")
 print("="*40 + "\n")
 
-# Calculate final PPL
-model.eval().bfloat16().to(DEVICE)
-loader = load_eval_tokenized_dataset(tokenizer, seq_len=model.config.max_position_embeddings, batch_size=4)
-nlls = []
-
-with torch.no_grad():
-    for batch in tqdm(loader, desc="Calculating Final PPL"):
-        batch = batch.to(DEVICE)
-        logits = model(input_ids=batch, use_cache=False).logits
-        if torch.isfinite(logits).all():
-            shift_logits = logits[:, :-1, :].contiguous()
-            shift_labels = batch[:, 1:].contiguous()
-            loss = nn.CrossEntropyLoss(reduction='none')(
-                shift_logits.view(-1, shift_logits.size(-1)), 
-                shift_labels.view(-1)
-            )
-            nlls.append(loss.cpu())
-
-ppl = torch.exp(torch.cat(nlls).mean()).item()
 final_params = sum(p.numel() for p in model.parameters())
 
 print(f"\nModel size after compression (fp16): {final_params * 2 / (1024 ** 3):.2f} GB")
 print(f"Compression ratio: {final_params / og_num_params:.2f}")
-print(f"Final Perplexity: {ppl}")
