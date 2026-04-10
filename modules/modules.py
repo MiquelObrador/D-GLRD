@@ -41,19 +41,25 @@ class SVDLinearLayer(nn.Module):
             bias: Optional bias tensor of shape (out_features,).
             from_savepoint: If True, initializes the layer with random weights.
         """
-        
         super(SVDLinearLayer, self).__init__()
+        
+        # 1. Skip expensive initialization if loading from a savepoint
+        init_device = 'meta' if from_savepoint else None
         
         self.vt_linear = nn.Linear(vt_parameter.shape[1], 
                                    vt_parameter.shape[0], 
-                                   bias=False)
+                                   bias=False,
+                                   device=init_device)
         
         self.u_linear = nn.Linear(u_parameter.shape[1], 
                                    u_parameter.shape[0], 
-                                   bias=True if bias is not None else False)
+                                   bias=True if bias is not None else False,
+                                   device=init_device)
         
         if from_savepoint:
-            # If from_savepoint is True, initialize with random weights
+            # 2. Instantly allocate uninitialized CPU memory so load_state_dict works normally
+            self.vt_linear.to_empty(device='cpu')
+            self.u_linear.to_empty(device='cpu')
             return
         
         self.vt_linear.weight.data.copy_(vt_parameter)
