@@ -1,3 +1,9 @@
+import sys
+import os
+
+# Add parent directory to path so imports work when running as script
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import torch
 import torch.nn as nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -6,7 +12,6 @@ from utils.utils import (replace_module_by_name, get_calib_train_data,
 from modules.modules import SVDLinearLayer
 from tqdm import tqdm
 import argparse
-import os
 import gc
 import copy
 import time
