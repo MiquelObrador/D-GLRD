@@ -1,17 +1,17 @@
-# mkdir -p ./results/llama7b
-# python GLRD.py \
-#   --model-name "huggyllama/llama-7b" \
-#   --ratio 0.6 \
-#   --calib-samples 256 \
-#   --calib-dataset "wikitext2" \
-#   --calib-batch-size 16 \
-#   --gradient-epochs 50 \
-#   --batch-size 8 \
-#   --output-dir-base "results/llama7b" \
-#   > "./results/llama7b/glrd_llama7b_r0.6_g50_cb16.log"
+mkdir -p ./results/llama7b
+python GLRD.py \
+  --model-name "huggyllama/llama-7b" \
+  --ratio 0.6 \
+  --calib-samples 256 \
+  --calib-dataset "wikitext2" \
+  --calib-batch-size 16 \
+  --gradient-epochs 50 \
+  --batch-size 8 \
+  --output-dir-base "results/llama7b" \
+  > "./results/llama7b/glrd_llama7b_r0.6_g50_cb16.log"
 
 # #!/bin/bash
-# set -euo pipefail
+set -euo pipefail
 
 MODEL_BASE="huggyllama/llama-7b"
 MODEL_PATH="results/llama7b/glrd_llama-7b_r0.8_g50_cb16.pt"
