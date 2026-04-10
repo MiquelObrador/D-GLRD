@@ -196,69 +196,6 @@ class DobiSVDLinearLayer(nn.Module):
             self.register_parameter("tuple_info_tensor", None)
 
         del self.u_parameter, self.vt_parameter
-
-class WeightedMSELoss(nn.Module):
-    def __init__(self, weights: torch.Tensor = None, reduction: str = 'mean'):
-        super(WeightedMSELoss, self).__init__()
-        self.reduction = reduction
-
-        if weights is not None:
-            self.register_buffer('weights', weights.view(1, 1, -1))
-        else:
-            self.weights = None
-
-    def forward(self, inputs: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        diff = (inputs - target) ** 2  
-
-        if self.weights is not None:
-            diff = diff * self.weights
-
-        if self.reduction == 'mean':
-            return diff.mean()
-        elif self.reduction == 'sum':
-            return diff.sum()
-        elif self.reduction == 'none':
-            return diff
-        else:
-            raise ValueError(f"Unsupported reduction '{self.reduction}'")
-        
-class HybridLoss(nn.Module):
-    def __init__(self, alpha=0.5, weights=None, reduction='mean', return_separate=False):
-        super(HybridLoss, self).__init__()
-        self.alpha = alpha
-        self.mse_loss = WeightedMSELoss(weights=weights, reduction=reduction)
-        self.cosine_loss = nn.CosineSimilarity(dim=-1, eps=1e-8) # Explicit eps for safety
-        self.return_separate = return_separate
-
-    def forward(self, inputs: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
-        # 1. Directional Error
-        cos_sim = self.cosine_loss(inputs, target)
-        directional_error = 1.0 - cos_sim 
-        
-        with torch.no_grad():
-            target_magnitude = torch.norm(target, p=2, dim=-1)
-            # Add 1e-8 to prevent NaN crashes on zeroed-out batches
-            magnitude_weights = target_magnitude / (target_magnitude.mean() + 1e-8) 
-
-        weighted_directional_error = (directional_error * magnitude_weights).mean()
-
-        # 2. Scale-Invariant MSE
-        raw_mse = self.mse_loss(inputs, target)
-        
-        with torch.no_grad():
-            # Calculate the variance/scale of the target to normalize the MSE
-            # Adding 1e-8 prevents division by zero
-            target_scale = (target ** 2).mean() + 1e-8
-            
-        normalized_mse = raw_mse / target_scale
-
-        # 3. Blended Loss
-        total_loss = self.alpha * normalized_mse + (1.0 - self.alpha) * weighted_directional_error
-
-        if self.return_separate:
-            return normalized_mse, weighted_directional_error, total_loss
-        
-        return total_loss
     
 class FastHybridLoss(nn.Module):
     def __init__(self, alpha=0.5, weights=None):

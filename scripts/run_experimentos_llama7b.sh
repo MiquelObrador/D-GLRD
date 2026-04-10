@@ -1,20 +1,21 @@
-mkdir -p ./results/llama7b
-python GLRD.py \
-  --model-name "huggyllama/llama-7b" \
-  --ratio 0.6 \
-  --calib-samples 256 \
-  --calib-dataset "wikitext2" \
-  --calib-batch-size 16 \
-  --gradient-epochs 50 \
-  --batch-size 8 \
-  --output-dir-base "results/llama7b" \
-  > "./results/llama7b/glrd_llama7b_r0.6_g50_cb16.log"
+# mkdir -p ./results/llama7b
+# python GLRD.py \
+#   --model-name "huggyllama/llama-7b" \
+#   --ratio 0.6 \
+#   --calib-samples 256 \
+#   --calib-dataset "wikitext2" \
+#   --calib-batch-size 16 \
+#   --gradient-epochs 50 \
+#   --batch-size 8 \
+#   --output-dir-base "results/llama7b" \
+#   > "./results/llama7b/glrd_llama7b_r0.6_g50_cb16.log"
 
 # #!/bin/bash
 set -euo pipefail
 
 MODEL_BASE="huggyllama/llama-7b"
-MODEL_PATH="results/llama7b/glrd_llama-7b_r0.8_g50_cb16.pt"
+MODEL_PATH="results/llama7b/glrd_llama-7b_r0.6_g50_cb16.pt"
+RESULTS_DIR="benchmark_results/no_remap/llama7b"
 
 # Accuracy evaluations (no batch size needed)
 ACC_DATASETS=(
@@ -33,13 +34,13 @@ for DS in "${ACC_DATASETS[@]}"; do
     --model_base "$MODEL_BASE" \
     --model_path "$MODEL_PATH" \
     --eval_metric "accuracy" \
-    --eval_dataset "$DS"
+    --eval_dataset "$DS" \
+    ----output_dir "$RESULTS_DIR"
   echo
 done
 
 # Perplexity evaluations (with batch_size=8)
 PPL_DATASETS=("c4" "ptb" "wikitext2")
-
 for DS in "${PPL_DATASETS[@]}"; do
   echo "=== Evaluating perplexity on ${DS} ==="
   python evaluate.py \
@@ -47,7 +48,8 @@ for DS in "${PPL_DATASETS[@]}"; do
     --model_path "$MODEL_PATH" \
     --eval_metric "ppl" \
     --eval_dataset "$DS" \
-    --batch_size 8
+    --batch_size 8 \
+    --output_dir "$RESULTS_DIR"
   echo
 done
 
