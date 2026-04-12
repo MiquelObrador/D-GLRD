@@ -3,7 +3,7 @@ from torch import nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers.activations import ACT2FN
 from utils.utils import (replace_module_by_name, get_calib_train_data,
-                   get_truncate, load_eval_tokenized_dataset)
+                   get_truncate)
 from modules.modules import SVDLinearLayer, FastHybridLoss
 from tqdm import tqdm
 import os
