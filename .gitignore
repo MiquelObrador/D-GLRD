@@ -23,7 +23,6 @@ cache/
 layer_cache/
 results/
 results_remapping/
-scripts/
 
 # Large model files / weights and outputs
 *.pt
