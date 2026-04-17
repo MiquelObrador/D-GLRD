@@ -1,10 +1,48 @@
 import torch
+import torch.nn as nn
 from datasets import load_dataset
 from torch.utils.data import Dataset, DataLoader, TensorDataset
 import os
 import random
-import torch.nn as nn
 
+
+def get_transformer_layers(m):
+    """
+    Robustly extract transformer layers for different model families.
+    """
+    if hasattr(m, "model") and hasattr(m.model, "layers"):
+        return m.model.layers, "model.layers"
+    if hasattr(m, "model") and hasattr(m.model, "decoder") and hasattr(m.model.decoder, "layers"):
+        return m.model.decoder.layers, "model.decoder.layers"
+    if hasattr(m, "encoder") and hasattr(m.encoder, "layer"):
+        return m.encoder.layer, "encoder.layer"
+    if hasattr(m, "gpt_neox") and hasattr(m.gpt_neox, "layers"):
+        return m.gpt_neox.layers, "gpt_neox.layers"
+    raise AttributeError("Unable to locate transformer layer list on this model.")
+
+def move_kwargs_to_device(kwargs, device):
+    """Helper to move kwargs strictly to requested device."""
+    new_kwargs = {}
+    for k, v in kwargs.items():
+        if isinstance(v, torch.Tensor):
+            new_kwargs[k] = v.to(device)
+        elif isinstance(v, tuple):
+            new_kwargs[k] = tuple(t.to(device) if isinstance(t, torch.Tensor) else t for t in v)
+        else:
+            new_kwargs[k] = v
+    return new_kwargs
+
+def move_args_to_device(args_list, device):
+    """Helper to move positional args strictly to requested device."""
+    new_args = []
+    for v in args_list:
+        if isinstance(v, torch.Tensor):
+            new_args.append(v.to(device))
+        elif isinstance(v, tuple):
+            new_args.append(tuple(t.to(device) if isinstance(t, torch.Tensor) else t for t in v))
+        else:
+            new_args.append(v)
+    return tuple(new_args)
 
 def replace_module_by_name(root_module, module_full_name, new_module):
     """

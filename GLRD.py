@@ -9,8 +9,8 @@ from torch import nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers.activations import ACT2FN
 from utils.utils import (replace_module_by_name, get_calib_train_data,
-                   get_truncate)
-from modules.modules import SVDLinearLayer, FastHybridLoss
+                   get_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device)
+from modules.modules import SVDLinearLayer, FastHybridLoss, Catcher
 from tqdm import tqdm
 import os
 import argparse
@@ -100,61 +100,14 @@ clean_hidden_states = []
 layer_kwargs = [] # Stores kwargs (like positional embeddings/masks) for each batch
 layer_args = []   # Stores positional args (like attention_mask/position_ids) for each batch
 
-class Catcher(nn.Module):
-    def __init__(self, module):
-        super().__init__()
-        self.module = module
-        self.caught_args = None
-
-    def forward(self, *args, **kwargs):
-        # args[0] is always the hidden_states tensor
-        clean_hidden_states.append(args[0].detach().cpu().bfloat16())
-        # FIX: preserve any positional args after hidden_states
-        self.caught_args = args[1:]
-        
-        # Catch the kwargs (attention_mask, position_embeddings, etc.) and move to CPU
-        cpu_kwargs = {}
-        for k, v in kwargs.items():
-            if isinstance(v, torch.Tensor): 
-                cpu_kwargs[k] = v.detach().cpu()
-            elif isinstance(v, tuple): 
-                cpu_kwargs[k] = tuple(t.detach().cpu() if isinstance(t, torch.Tensor) else t for t in v)
-            else: 
-                cpu_kwargs[k] = v
-                
-        layer_kwargs.append(cpu_kwargs)
-        # FIX: capture positional args on CPU alongside kwargs
-        cpu_args = []
-        for v in self.caught_args:
-            if isinstance(v, torch.Tensor):
-                cpu_args.append(v.detach().cpu())
-            elif isinstance(v, tuple):
-                cpu_args.append(tuple(t.detach().cpu() if isinstance(t, torch.Tensor) else t for t in v))
-            else:
-                cpu_args.append(v)
-        layer_args.append(tuple(cpu_args))
-        raise ValueError("Catch Complete") # Abort the forward pass early!
-
 # --- FIX: Keep model on DEVICE for the quick catch phase ---
 model.eval().to(DEVICE)
-
-# FIX: Robustly extract transformer layers for different model families.
-def get_transformer_layers(m):
-    if hasattr(m, "model") and hasattr(m.model, "layers"):
-        return m.model.layers, "model.layers"
-    if hasattr(m, "model") and hasattr(m.model, "decoder") and hasattr(m.model.decoder, "layers"):
-        return m.model.decoder.layers, "model.decoder.layers"
-    if hasattr(m, "encoder") and hasattr(m.encoder, "layer"):
-        return m.encoder.layer, "encoder.layer"
-    if hasattr(m, "gpt_neox") and hasattr(m.gpt_neox, "layers"):
-        return m.gpt_neox.layers, "gpt_neox.layers"
-    raise AttributeError("Unable to locate transformer layer list on this model.")
 
 transformer_layers, layer_prefix = get_transformer_layers(model)
 
 # Mount the catcher to the first layer
 original_layer_0 = transformer_layers[0]
-transformer_layers[0] = Catcher(original_layer_0)
+transformer_layers[0] = Catcher(original_layer_0, clean_hidden_states, layer_kwargs, layer_args)
 
 # Push data through to catch the inputs
 with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
@@ -173,30 +126,6 @@ with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
 transformer_layers[0] = original_layer_0
 model.to('cpu')
 torch.cuda.empty_cache()
-
-# Helper to move kwargs back to GPU during the layer loop
-def move_kwargs_to_device(kwargs, device):
-    new_kwargs = {}
-    for k, v in kwargs.items():
-        if isinstance(v, torch.Tensor):
-            new_kwargs[k] = v.to(device)
-        elif isinstance(v, tuple):
-            new_kwargs[k] = tuple(t.to(device) if isinstance(t, torch.Tensor) else t for t in v)
-        else:
-            new_kwargs[k] = v
-    return new_kwargs
-
-# Helper to move args back to GPU during the layer loop
-def move_args_to_device(args_list, device):
-    new_args = []
-    for v in args_list:
-        if isinstance(v, torch.Tensor):
-            new_args.append(v.to(device))
-        elif isinstance(v, tuple):
-            new_args.append(tuple(t.to(device) if isinstance(t, torch.Tensor) else t for t in v))
-        else:
-            new_args.append(v)
-    return tuple(new_args)
 
 # 2. Iterate layer by layer
 for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Transformer layers")):
@@ -231,12 +160,6 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
     # ---------------------------------------------------------
     # ON-THE-FLY CALIBRATION LOOP (No Disk I/O)
     # ---------------------------------------------------------
-    # Group layers for potential joint calibration (SwiGLU)
-    linear_names_set = set(linear_sub_names)
-    grouped_linears = []
-    processed_linears = set()
-
-
     # Group layers for potential joint calibration (SwiGLU)
     linear_names_set = set(linear_sub_names)
     grouped_linears = []
@@ -317,10 +240,12 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                     _ = teacher_layer(batch_hidden, *current_args, **current_kwargs) 
             hook_handle.remove()
             
-            imp_weights = (running_importance / len(clean_hidden_states))
-            imp_weights = torch.clamp(imp_weights / imp_weights.max(), min=0.01).to(DEVICE)
-            
-            del running_importance
+            if compute_importance:
+                imp_weights = (running_importance / len(clean_hidden_states))
+                imp_weights = torch.clamp(imp_weights / imp_weights.max(), min=0.01).to(DEVICE)
+                del running_importance
+            else:
+                imp_weights = None
             
             module.to(DEVICE).float()
             W = module.weight.data.clone().to(DEVICE)
@@ -328,6 +253,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             
             out_features, in_features = W.shape
             low_rank = get_truncate(in_features, out_features, args.ratio)
+            print(f"Compressing {layer_name}.{relative_name} | Dims: ({out_features}, {in_features}) | Low rank: {low_rank}")
+            
             U, S, VT = torch.linalg.svd(W, full_matrices=False)
             s_sqrt = torch.diag(torch.sqrt(S))
             svd_layer = SVDLinearLayer(
@@ -410,14 +337,12 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                     layer_activations.append(inp_tensor.bfloat16())
                 return hook
 
-            def get_output_hook():
+            def get_output_hook(target_list):
                 def hook(mod, inp, out):
                     out_tensor = out.detach().cpu()
                     if out_tensor.dim() == 2: 
                         out_tensor = out_tensor.reshape(1, args.seqlen, -1)
-                    layer_targets.append(out_tensor.bfloat16()) 
-                    if compute_importance:
-                        running_importance.add_(out_tensor.abs().mean(dim=(0, 1)).float())
+                    target_list.append(out_tensor.bfloat16()) 
                 return hook
 
             # Get inputs
@@ -433,8 +358,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             # Get Teacher Targets
             teacher_gate = teacher_layer.get_submodule(name_gate)
             teacher_up = teacher_layer.get_submodule(name_up)
-            h_gate = teacher_gate.register_forward_hook(get_output_hook())
-            h_up = teacher_up.register_forward_hook(get_output_hook())
+            h_gate = teacher_gate.register_forward_hook(get_output_hook(targets_gate))
+            h_up = teacher_up.register_forward_hook(get_output_hook(targets_up))
             with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
                 for i in range(len(clean_hidden_states)):
                     batch_hidden = clean_hidden_states[i].to(DEVICE)
@@ -444,12 +369,13 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             h_gate.remove()
             h_up.remove()
 
-            def create_svd_layer(mod):
+            def create_svd_layer(mod, name):
                 mod.to(DEVICE).float()
                 W = mod.weight.data.clone().to(DEVICE)
                 b = mod.bias.data.clone().to(DEVICE) if getattr(mod, 'bias', None) is not None else None
                 out_f, in_f = W.shape
                 lr = get_truncate(in_f, out_f, args.ratio)
+                print(f"Compressing {layer_name}.{name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W, full_matrices=False)
                 s_sqrt = torch.diag(torch.sqrt(S))
                 return SVDLinearLayer(
@@ -457,8 +383,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                     u_parameter=torch.matmul(U[:, :lr], s_sqrt[:lr, :lr]), bias=b
                 ).to(DEVICE).train()
 
-            svd_gate = create_svd_layer(mod_gate)
-            svd_up = create_svd_layer(mod_up)
+            svd_gate = create_svd_layer(mod_gate, name_gate)
+            svd_up = create_svd_layer(mod_up, name_up)
 
             optimizer = torch.optim.AdamW(list(svd_gate.parameters()) + list(svd_up.parameters()), lr=5e-4, weight_decay=0.0, fused=True)
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
@@ -480,9 +406,9 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                 epoch_loss = 0
                 for b_idx in torch.randperm(len(pre_sliced)).tolist():
                     b_data = pre_sliced[b_idx]
-                    batch_act = b_data['inp'].to(DEVICE, non_layering=True)
-                    tgt_g = b_data['t_g'].to(DEVICE, non_layering=True)
-                    tgt_u = b_data['t_u'].to(DEVICE, non_layering=True)
+                    batch_act = b_data['inp'].to(DEVICE, non_blocking=True)
+                    tgt_g = b_data['t_g'].to(DEVICE, non_blocking=True)
+                    tgt_u = b_data['t_u'].to(DEVICE, non_blocking=True)
                     
                     optimizer.zero_grad(set_to_none=True)
                     with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
@@ -517,7 +443,6 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             gc.collect()
             torch.cuda.empty_cache()
 
-    # Update our rolling states
     clean_hidden_states = next_clean_states
     
     del next_clean_states

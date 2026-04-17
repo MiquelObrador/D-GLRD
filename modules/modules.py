@@ -8,6 +8,48 @@ import bitsandbytes as bnb
 warnings.filterwarnings("ignore", category=FutureWarning, module="bitsandbytes")
 warnings.filterwarnings("ignore", category=FutureWarning, message=".*This function is deprecated.*")
 
+class Catcher(nn.Module):
+    """
+    Module hook to capture initial layer hidden states, positional arguments, and kwargs
+    for layer-wise calibration of transformer architectures.
+    """
+    def __init__(self, module, hidden_states_list, kwargs_list, args_list):
+        super().__init__()
+        self.module = module
+        self.hidden_states_list = hidden_states_list
+        self.kwargs_list = kwargs_list
+        self.args_list = args_list
+        self.caught_args = None
+
+    def forward(self, *args, **kwargs):
+        # args[0] is always the hidden_states tensor
+        self.hidden_states_list.append(args[0].detach().cpu().bfloat16())
+        # Preserve any positional args after hidden_states
+        self.caught_args = args[1:]
+        
+        # Catch the kwargs (attention_mask, position_embeddings, etc.) and move to CPU
+        cpu_kwargs = {}
+        for k, v in kwargs.items():
+            if isinstance(v, torch.Tensor): 
+                cpu_kwargs[k] = v.detach().cpu()
+            elif isinstance(v, tuple): 
+                cpu_kwargs[k] = tuple(t.detach().cpu() if isinstance(t, torch.Tensor) else t for t in v)
+            else: 
+                cpu_kwargs[k] = v
+                
+        self.kwargs_list.append(cpu_kwargs)
+        # Capture positional args on CPU alongside kwargs
+        cpu_args = []
+        for v in self.caught_args:
+            if isinstance(v, torch.Tensor):
+                cpu_args.append(v.detach().cpu())
+            elif isinstance(v, tuple):
+                cpu_args.append(tuple(t.detach().cpu() if isinstance(t, torch.Tensor) else t for t in v))
+            else:
+                cpu_args.append(v)
+        self.args_list.append(tuple(cpu_args))
+        raise ValueError("Catch Complete") # Abort the forward pass early!
+
 def DOBI_dequantize(us_quan, vt_quan, us_absmax, vt_absmax, tuple_info, code=None, target_dtype=torch.float16):
     if code is None:
         code = bnb.functional.create_dynamic_map().to(us_quan.device)
