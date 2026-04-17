@@ -23,7 +23,7 @@ def main():
     parser.add_argument('--model-name', type=str, default="huggyllama/llama-7b", help='Hugging Face model identifier')
     parser.add_argument('--seqlen', type=int, default=2048, help='Sequence length for the model')
     parser.add_argument('--ratio', type=float, default=0.6, help='Compression ratio (uniform across layers)')
-    parser.add_argument('--calib-samples', type=int, default=256, help='Number of calibration samples')
+    parser.add_argument('--calib-samples', type=int, default=256    , help='Number of calibration samples')
     parser.add_argument('--calib-dataset', type=str, default="wikitext2", help='Calibration dataset to use')
     parser.add_argument('--batch-size', type=int, default=1, help='Batch size for calibration')
     parser.add_argument('--output-dir', type=str, default="results_swift", help='Base directory to save results')

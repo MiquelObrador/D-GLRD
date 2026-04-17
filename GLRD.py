@@ -1,3 +1,9 @@
+import sys
+import os
+
+# Add parent directory to path so imports work when running as script
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import torch
 from torch import nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -12,19 +18,6 @@ import gc
 import time
 import copy
 
-# ---------------------------------------------------------------------------
-# Activation families
-# ---------------------------------------------------------------------------
-SMOOTH_ACTIVATIONS = {
-    "silu", "swish", "gelu", "gelu_new", "gelu_fast",
-    "gelu_pytorch_tanh", "quick_gelu", "mish", "tanh", "sigmoid", 
-    "leaky_relu", "elu"
-}
-HARD_ACTIVATIONS = {
-    "relu", "relu6", "hardswish",
-    "hardsigmoid", "hardtanh", "threshold",
-}
-
 # --- Argument Parsing ---
 parser = argparse.ArgumentParser(description="Compress a Hugging Face model using Efficient GLRD.")
 parser.add_argument('--model-name', type=str, default="huggyllama/llama-7b", help='Hugging Face model identifier')
@@ -32,16 +25,20 @@ parser.add_argument('--seqlen', type=int, default=2048, help='Sequence length fo
 parser.add_argument('--ratio', type=float, default=0.6, help='Compression ratio target for SVD')
 parser.add_argument('--calib-samples', type=int, default=256, help='Number of calibration samples')
 parser.add_argument('--calib-dataset', type=str, default="wikitext2", help='Calibration dataset to use')
-parser.add_argument('--calib-batch-size', type=int, default=10, help='Batch size for calibration gradient descent')
+parser.add_argument('--calib-batch-size', type=int, default=8, help='Batch size for calibration gradient descent')
 parser.add_argument('--gradient-epochs', type=int, default=50, help='Number of epochs for calibration')
 parser.add_argument('--batch-size', type=int, default=1, help='Batch size for global data gathering')
 parser.add_argument('--output-dir-base', type=str, default="results", help='Base directory to save results')
 parser.add_argument('--seed', type=int, default=42, help='Random seed for reproducibility')
+parser.add_argument('--act-func', type=str, choices=['aware', 'unaware'], default='aware', help='Whether to apply activation function before computing local loss (aware) or not (unaware)')
+parser.add_argument('--qk-alpha', type=float, default=0.25, help='Alpha weight for q_proj and k_proj losses')
+parser.add_argument('--default-alpha', type=float, default=1.0, help='Alpha weight for default linear layers')
+parser.add_argument('--loss-mse-type', type=str, choices=['plain', 'weighted'], default='plain', help='Whether base MSE loss uses channel importance weighting (`weighted`) or not (`plain`)')
+parser.add_argument('--loss-cos-type', type=str, choices=['plain', 'weighted'], default='weighted', help='Whether Cosine similarity loss is volume weighted (`weighted`) or not (`plain`)')
 
 args = parser.parse_args()
 
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-print(f"Using device: {DEVICE}")
+DEVICE = "cuda"
 
 # Set seed for reproducibility
 torch.manual_seed(args.seed)
@@ -78,15 +75,14 @@ act_type = (
     or getattr(model.config, "activation_function", None)
 )
 activation_fn = ACT2FN[act_type] if (act_type and act_type in ACT2FN) else nn.Identity()
-act_name      = act_type.lower() if act_type else ""
- 
-use_post_act_calibration = act_name in SMOOTH_ACTIVATIONS
-is_hard_activation       = act_name in HARD_ACTIVATIONS
- 
+
+# Use activation in calibration for MLP layers if --act-func is aware
+use_post_act_calibration = (args.act_func == 'aware')
+
 print(
     f"Activation: '{act_type}'  |  "
+    f"act-func: {args.act_func}  |  "
     f"post-act calibration={'enabled' if use_post_act_calibration else 'disabled'}"
-    + (f"  (hard activation — Identity forced for all layers)" if is_hard_activation else "")
 )
 
 print("Loading calibration data...")
@@ -94,9 +90,6 @@ calib_data = get_calib_train_data(
     name=args.calib_dataset, tokenizer=tokenizer, seqlen=args.seqlen, 
     batch_size=args.batch_size, nsamples=args.calib_samples, seed=args.seed
 )
-
-losses_per_module = {}
-completed_layers = set()
 
 # --- THE ROLLING CLEAN STATE CALIBRATION ---
 print("\n--- Starting Rolling Layer-wise Calibration ---")
@@ -145,21 +138,23 @@ class Catcher(nn.Module):
 # --- FIX: Keep model on DEVICE for the quick catch phase ---
 model.eval().to(DEVICE)
 
-# FIX: Robustly extract transformer blocks for different model families.
-def get_transformer_blocks(m):
+# FIX: Robustly extract transformer layers for different model families.
+def get_transformer_layers(m):
     if hasattr(m, "model") and hasattr(m.model, "layers"):
         return m.model.layers, "model.layers"
     if hasattr(m, "model") and hasattr(m.model, "decoder") and hasattr(m.model.decoder, "layers"):
         return m.model.decoder.layers, "model.decoder.layers"
     if hasattr(m, "encoder") and hasattr(m.encoder, "layer"):
         return m.encoder.layer, "encoder.layer"
-    raise AttributeError("Unable to locate transformer block list on this model.")
+    if hasattr(m, "gpt_neox") and hasattr(m.gpt_neox, "layers"):
+        return m.gpt_neox.layers, "gpt_neox.layers"
+    raise AttributeError("Unable to locate transformer layer list on this model.")
 
-transformer_blocks, block_prefix = get_transformer_blocks(model)
+transformer_layers, layer_prefix = get_transformer_layers(model)
 
-# Mount the catcher to the first block
-original_block_0 = transformer_blocks[0]
-transformer_blocks[0] = Catcher(original_block_0)
+# Mount the catcher to the first layer
+original_layer_0 = transformer_layers[0]
+transformer_layers[0] = Catcher(original_layer_0)
 
 # Push data through to catch the inputs
 with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
@@ -175,11 +170,11 @@ with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
         del input_ids, attention_mask
 
 # --- FIX: Restore the model architecture and free VRAM ---
-transformer_blocks[0] = original_block_0
+transformer_layers[0] = original_layer_0
 model.to('cpu')
 torch.cuda.empty_cache()
 
-# Helper to move kwargs back to GPU during the block loop
+# Helper to move kwargs back to GPU during the layer loop
 def move_kwargs_to_device(kwargs, device):
     new_kwargs = {}
     for k, v in kwargs.items():
@@ -191,7 +186,7 @@ def move_kwargs_to_device(kwargs, device):
             new_kwargs[k] = v
     return new_kwargs
 
-# Helper to move args back to GPU during the block loop
+# Helper to move args back to GPU during the layer loop
 def move_args_to_device(args_list, device):
     new_args = []
     for v in args_list:
@@ -203,26 +198,26 @@ def move_args_to_device(args_list, device):
             new_args.append(v)
     return tuple(new_args)
 
-# 2. Iterate block by block
-for block_idx, block in enumerate(tqdm(transformer_blocks, desc="Processing Transformer Blocks")):
-    block_name = f"{block_prefix}.{block_idx}"
+# 2. Iterate layer by layer
+for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Transformer layers")):
+    layer_name = f"{layer_prefix}.{layer_idx}"
     
-    linear_names_in_block = []
-    for sub_name, module in block.named_modules():
+    linear_names_in_layer = []
+    for sub_name, module in layer.named_modules():
         if isinstance(module, nn.Linear):
-            linear_names_in_block.append(f"{block_name}.{sub_name}")
+            linear_names_in_layer.append(f"{layer_name}.{sub_name}")
 
-    block.to(DEVICE).eval()
+    layer.to(DEVICE).eval()
 
     # FIX: Create a pristine teacher copy to prevent target corruption.
-    teacher_block = copy.deepcopy(block).to(DEVICE).eval()
+    teacher_layer = copy.deepcopy(layer).to(DEVICE).eval()
     
-    # Find all linear layers strictly relative to this block (e.g., "self_attn.q_proj")
-    linear_sub_names = [name for name, module in block.named_modules() if isinstance(module, nn.Linear)]
+    # Find all linear layers strictly relative to this layer (e.g., "self_attn.q_proj")
+    linear_sub_names = [name for name, module in layer.named_modules() if isinstance(module, nn.Linear)]
 
     # ---------------------------------------------------------
-    # PRE-STEP: Compute pristine inputs for the NEXT block
-    # We do this BEFORE altering any layers in the current block!
+    # PRE-STEP: Compute pristine inputs for the NEXT layer
+    # We do this BEFORE altering any layers in the current layer!
     # ---------------------------------------------------------
     next_clean_states = []
     with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
@@ -230,232 +225,311 @@ for block_idx, block in enumerate(tqdm(transformer_blocks, desc="Processing Tran
             batch_hidden = clean_hidden_states[i].to(DEVICE)
             current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
             current_args = move_args_to_device(layer_args[i], DEVICE)
-            block_out = block(batch_hidden, *current_args, **current_kwargs)[0] 
-            next_clean_states.append(block_out.cpu().bfloat16())
-
-    if all(name in completed_layers for name in linear_names_in_block):
-        print(f"Block {block_idx} already fully calibrated. Moving to next...")
-        
-        # ---------------------------------------------------------
-        # POST-STEP: Compute NOISY inputs for the NEXT block
-        # (Using the ALREADY COMPRESSED current block and noisy inputs)
-        # ---------------------------------------------------------
-        next_noisy_states = []
-        input_states = noisy_hidden_states if 'noisy_hidden_states' in locals() else clean_hidden_states
-        
-        with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-            for i in range(len(input_states)):
-                batch_hidden = input_states[i].to(DEVICE)
-                current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
-                current_args = move_args_to_device(layer_args[i], DEVICE)
-                block_out = block(batch_hidden, *current_args, **current_kwargs)[0] 
-                next_noisy_states.append(block_out.cpu().bfloat16())
-
-        # Update our rolling states
-        clean_hidden_states = next_clean_states
-        noisy_hidden_states = next_noisy_states 
-        
-        del next_clean_states, next_noisy_states
-        block.to('cpu')
-        continue
+            layer_out = layer(batch_hidden, *current_args, **current_kwargs)[0] 
+            next_clean_states.append(layer_out.cpu().bfloat16())
 
     # ---------------------------------------------------------
     # ON-THE-FLY CALIBRATION LOOP (No Disk I/O)
     # ---------------------------------------------------------
-    input_states = noisy_hidden_states if 'noisy_hidden_states' in locals() else clean_hidden_states
+    # Group layers for potential joint calibration (SwiGLU)
+    linear_names_set = set(linear_sub_names)
+    grouped_linears = []
+    processed_linears = set()
 
-    for relative_name in linear_sub_names:
-        full_name = f"{block_name}.{relative_name}"
-        if full_name in completed_layers: continue
-        
-        module = block.get_submodule(relative_name)
-        
-        # 1. On-The-Fly Activation & Target Gathering
-        layer_activations = []
-        layer_targets = [] 
-        running_importance = torch.zeros(module.out_features, dtype=torch.float32)
-        
-        def get_input_hook():
-            def hook(mod, inp, out):
-                inp_tensor = inp[0].detach().cpu()
-                if inp_tensor.dim() == 2:
-                    inp_tensor = inp_tensor.reshape(1, args.seqlen, -1)
-                layer_activations.append(inp_tensor.bfloat16())
-            return hook
 
-        def get_output_hook():
-            def hook(mod, inp, out):
-                out_tensor = out.detach().cpu()
-                if out_tensor.dim() == 2: 
-                    out_tensor = out_tensor.reshape(1, args.seqlen, -1)
-                
-                layer_targets.append(out_tensor.bfloat16()) 
-                running_importance.add_(out_tensor.abs().mean(dim=(0, 1)).float())
-            return hook
+    # Group layers for potential joint calibration (SwiGLU)
+    linear_names_set = set(linear_sub_names)
+    grouped_linears = []
+    processed_linears = set()
+
+    for name in linear_sub_names:
+        if name in processed_linears: continue
+        
+        # In `aware` mode, we must calibrate gate_proj and up_proj jointly for SwiGLU.
+        if args.act_func == "aware":
+            if "gate_proj" in name:
+                prefix = name.replace("gate_proj", "")
+                up_name = prefix + "up_proj"
+                if up_name in linear_names_set:
+                    grouped_linears.append([name, up_name])
+                    processed_linears.add(name)
+                    processed_linears.add(up_name)
+                    continue
+            elif "up_proj" in name:
+                prefix = name.replace("up_proj", "")
+                gate_name = prefix + "gate_proj"
+                if gate_name in linear_names_set:
+                    if gate_name not in processed_linears:
+                        grouped_linears.append([gate_name, name])
+                        processed_linears.add(name)
+                        processed_linears.add(gate_name)
+                    continue
+
+        grouped_linears.append([name])
+        processed_linears.add(name)
+
+    for group in grouped_linears:
+        if len(group) == 1:
+            relative_name = group[0]
+            full_name = f"{layer_name}.{relative_name}"
+            module = layer.get_submodule(relative_name)
+
+            # 1. On-The-Fly Activation & Target Gathering
+            layer_activations = []
+            layer_targets = [] 
+            compute_importance = (args.loss_mse_type == 'weighted')
+            running_importance = torch.zeros(module.out_features, dtype=torch.float32) if compute_importance else None
             
-        # First pass: Inputs (using input_states)
-        hook_handle = module.register_forward_hook(get_input_hook())
-        with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-            for i in range(len(input_states)):
-                batch_hidden = input_states[i].to(DEVICE)
-                current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
-                current_args = move_args_to_device(layer_args[i], DEVICE)
-                _ = block(batch_hidden, *current_args, **current_kwargs) 
-        hook_handle.remove()
+            def get_input_hook():
+                def hook(mod, inp, out):
+                    inp_tensor = inp[0].detach().cpu()
+                    if inp_tensor.dim() == 2:
+                        inp_tensor = inp_tensor.reshape(1, args.seqlen, -1)
+                    layer_activations.append(inp_tensor.bfloat16())
+                return hook
 
-        # Second pass: Targets (using clean_hidden_states)
-        teacher_module = teacher_block.get_submodule(relative_name)
-        hook_handle = teacher_module.register_forward_hook(get_output_hook())
-        with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-            for i in range(len(clean_hidden_states)):
-                batch_hidden = clean_hidden_states[i].to(DEVICE)
-                current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
-                current_args = move_args_to_device(layer_args[i], DEVICE)
-                _ = teacher_block(batch_hidden, *current_args, **current_kwargs) 
-        hook_handle.remove()
-        
-        # Finalize Importance (This is where imp_weights is safely created!)
-        imp_weights = running_importance / len(clean_hidden_states)
-        imp_weights = imp_weights / imp_weights.max()
-        imp_weights = torch.clamp(imp_weights, min=0.01).to(DEVICE)
+            def get_output_hook():
+                def hook(mod, inp, out):
+                    out_tensor = out.detach().cpu()
+                    if out_tensor.dim() == 2: 
+                        out_tensor = out_tensor.reshape(1, args.seqlen, -1)
+                    layer_targets.append(out_tensor.bfloat16()) 
+                    if compute_importance:
+                        running_importance.add_(out_tensor.abs().mean(dim=(0, 1)).float())
+                return hook
+                
+            hook_handle = module.register_forward_hook(get_input_hook())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_args = move_args_to_device(layer_args[i], DEVICE)
+                    _ = layer(batch_hidden, *current_args, **current_kwargs) 
+            hook_handle.remove()
 
-        del running_importance
-        gc.collect()
-        torch.cuda.empty_cache()
-        
-        # 2. SVD Initialization
-        module.to(DEVICE).float()
-        W = module.weight.data.clone().to(DEVICE)
-        b = module.bias.data.clone().to(DEVICE) if getattr(module, 'bias', None) is not None else None
-
-        out_features, in_features = W.shape
-        low_rank = get_truncate(in_features, out_features, args.ratio)
-        print(f"Calibrating {full_name} | Original: {W.shape} | Low-Rank: {low_rank}")
-        U, S, VT = torch.linalg.svd(W, full_matrices=False)
-        s_sqrt = torch.diag(torch.sqrt(S))
-        svd_layer = SVDLinearLayer(
-            vt_parameter=torch.matmul(s_sqrt[:low_rank, :low_rank], VT[:low_rank, :]),
-            u_parameter=torch.matmul(U[:, :low_rank], s_sqrt[:low_rank, :low_rank]),
-            bias=b,
-        ).to(DEVICE).train()
-
-        # 3. Optimization Setup
-        is_gate_layer = "mlp.gate_proj" in relative_name or "fc1" in relative_name
-        activation = activation_fn if (is_gate_layer and use_post_act_calibration) else nn.Identity()
-
-        optimizer = torch.optim.AdamW(svd_layer.parameters(), lr=5e-4, weight_decay=0.0, fused=True)  # FIX: no weight decay
-
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
-        
-        # Pass the cleanly calculated imp_weights straight to the loss
-        loss_fn = FastHybridLoss(alpha=0.5, weights=imp_weights).to(DEVICE)
-        
-        # 🚀 SAFE RAM FIX: Concat, Pin, and instantly delete lists 🚀
-        cpu_inputs = torch.cat(layer_activations, dim=0).pin_memory()
-        cpu_targets = torch.cat(layer_targets, dim=0).pin_memory()
-        del layer_activations, layer_targets
-        gc.collect()
-        
-        num_samples = cpu_inputs.size(0)
-        batch_size = args.calib_batch_size 
-        
-        pre_sliced_batches = []
-        for i in range(0, num_samples, batch_size):
-            pre_sliced_batches.append({
-                'inp': cpu_inputs[i : i + batch_size],
-                'tgt': cpu_targets[i : i + batch_size]
-            })
-        num_batches = len(pre_sliced_batches)
-        
-        # 4. Calibration Loop
-        loss_log = []
-        epoch_pbar = tqdm(range(args.gradient_epochs), desc=f"Optimizing {relative_name}", leave=False)
-        for epoch in epoch_pbar:
-            epoch_loss = 0
+            teacher_module = teacher_layer.get_submodule(relative_name)
+            hook_handle = teacher_module.register_forward_hook(get_output_hook())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_args = move_args_to_device(layer_args[i], DEVICE)
+                    _ = teacher_layer(batch_hidden, *current_args, **current_kwargs) 
+            hook_handle.remove()
             
-            batch_order = torch.randperm(num_batches).tolist()
+            imp_weights = (running_importance / len(clean_hidden_states))
+            imp_weights = torch.clamp(imp_weights / imp_weights.max(), min=0.01).to(DEVICE)
             
-            for b_idx in batch_order:
-                b_data = pre_sliced_batches[b_idx]
-                
-                # Async transfer to GPU
-                batch_act = b_data['inp'].to(DEVICE, non_blocking=True)
-                batch_tgt = b_data['tgt'].to(DEVICE, non_blocking=True)
-                
-                optimizer.zero_grad(set_to_none=True) 
-                
-                with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-                    output = activation(svd_layer(batch_act))
+            del running_importance
+            
+            module.to(DEVICE).float()
+            W = module.weight.data.clone().to(DEVICE)
+            b = module.bias.data.clone().to(DEVICE) if getattr(module, 'bias', None) is not None else None
+            
+            out_features, in_features = W.shape
+            low_rank = get_truncate(in_features, out_features, args.ratio)
+            U, S, VT = torch.linalg.svd(W, full_matrices=False)
+            s_sqrt = torch.diag(torch.sqrt(S))
+            svd_layer = SVDLinearLayer(
+                vt_parameter=torch.matmul(s_sqrt[:low_rank, :low_rank], VT[:low_rank, :]),
+                u_parameter=torch.matmul(U[:, :low_rank], s_sqrt[:low_rank, :low_rank]),
+                bias=b,
+            ).to(DEVICE).train()
+
+            is_gate_layer = "mlp.gate_proj" in relative_name or "fc1" in relative_name or "dense_h_to_4h" in relative_name or "fc_in" in relative_name
+            activation = activation_fn if (is_gate_layer and use_post_act_calibration) else nn.Identity()
+
+            optimizer = torch.optim.AdamW(svd_layer.parameters(), lr=5e-4, weight_decay=0.0, fused=True)
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
+            
+            if "q_proj" in relative_name or "k_proj" in relative_name: 
+                current_alpha = args.qk_alpha
+            else: 
+                current_alpha = args.default_alpha
+
+            current_mse_weights = imp_weights if args.loss_mse_type == 'weighted' else None    
+            loss_fn = FastHybridLoss(alpha=current_alpha, weights=current_mse_weights).to(DEVICE)
+            
+            cpu_inputs = torch.cat(layer_activations, dim=0).pin_memory()
+            cpu_targets = torch.cat(layer_targets, dim=0).pin_memory()
+            del layer_activations, layer_targets
+            
+            num_samples = cpu_inputs.size(0)
+            pre_sliced_batches = [{'inp': cpu_inputs[i:i+args.calib_batch_size], 'tgt': cpu_targets[i:i+args.calib_batch_size]} 
+                                  for i in range(0, num_samples, args.calib_batch_size)]
+            
+            epoch_pbar = tqdm(range(args.gradient_epochs), desc=f"Optimizing {relative_name}", leave=False)
+            for epoch in epoch_pbar:
+                epoch_loss = 0
+                for b_idx in torch.randperm(len(pre_sliced_batches)).tolist():
+                    b_data = pre_sliced_batches[b_idx]
+                    batch_act = b_data['inp'].to(DEVICE, non_blocking=True)
+                    batch_tgt = b_data['tgt'].to(DEVICE, non_blocking=True)
+                    optimizer.zero_grad(set_to_none=True) 
+                    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                        output = activation(svd_layer(batch_act))
+                        with torch.no_grad():
+                            target = activation(batch_tgt)
+                            target_f32 = target.float()
+                            target_mags = torch.norm(target_f32, p=2, dim=-1)
+                            if args.loss_cos_type == 'weighted':
+                                mag_weights = target_mags / (target_mags.mean() + 1e-8)
+                            else:
+                                mag_weights = torch.ones_like(target_mags)
+                            target_scale = (target_f32 ** 2).mean() + 1e-8
+                        loss = loss_fn(output.float(), target_f32, mag_weights, target_scale)
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(svd_layer.parameters(), max_norm=5.0)
+                    optimizer.step()
+                    epoch_loss += loss.item()
+                scheduler.step()
+                epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced_batches):.4f}"})
+            
+            svd_layer.eval().bfloat16()
+            replace_module_by_name(layer, relative_name, svd_layer)
+            
+            del svd_layer, module, W, U, S, VT, cpu_inputs, cpu_targets, pre_sliced_batches, imp_weights, optimizer, loss_fn, scheduler
+            gc.collect()
+            torch.cuda.empty_cache()
+
+        else:
+            # Joint optimization for SwiGLU (gate_proj and up_proj)
+            name_gate, name_up = group[0], group[1]
+            full_gate, full_up = f"{layer_name}.{name_gate}", f"{layer_name}.{name_up}"
+            mod_gate = layer.get_submodule(name_gate)
+            mod_up = layer.get_submodule(name_up)
+            
+            layer_activations = []
+            targets_gate, targets_up = [], []
+            
+            def get_input_hook():
+                def hook(mod, inp, out):
+                    inp_tensor = inp[0].detach().cpu()
+                    if inp_tensor.dim() == 2:
+                        inp_tensor = inp_tensor.reshape(1, args.seqlen, -1)
+                    layer_activations.append(inp_tensor.bfloat16())
+                return hook
+
+            def get_output_hook():
+                def hook(mod, inp, out):
+                    out_tensor = out.detach().cpu()
+                    if out_tensor.dim() == 2: 
+                        out_tensor = out_tensor.reshape(1, args.seqlen, -1)
+                    layer_targets.append(out_tensor.bfloat16()) 
+                    if compute_importance:
+                        running_importance.add_(out_tensor.abs().mean(dim=(0, 1)).float())
+                return hook
+
+            # Get inputs
+            hook_handle = mod_gate.register_forward_hook(get_input_hook())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_args = move_args_to_device(layer_args[i], DEVICE)
+                    _ = layer(batch_hidden, *current_args, **current_kwargs) 
+            hook_handle.remove()
+
+            # Get Teacher Targets
+            teacher_gate = teacher_layer.get_submodule(name_gate)
+            teacher_up = teacher_layer.get_submodule(name_up)
+            h_gate = teacher_gate.register_forward_hook(get_output_hook())
+            h_up = teacher_up.register_forward_hook(get_output_hook())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_args = move_args_to_device(layer_args[i], DEVICE)
+                    _ = teacher_layer(batch_hidden, *current_args, **current_kwargs) 
+            h_gate.remove()
+            h_up.remove()
+
+            def create_svd_layer(mod):
+                mod.to(DEVICE).float()
+                W = mod.weight.data.clone().to(DEVICE)
+                b = mod.bias.data.clone().to(DEVICE) if getattr(mod, 'bias', None) is not None else None
+                out_f, in_f = W.shape
+                lr = get_truncate(in_f, out_f, args.ratio)
+                U, S, VT = torch.linalg.svd(W, full_matrices=False)
+                s_sqrt = torch.diag(torch.sqrt(S))
+                return SVDLinearLayer(
+                    vt_parameter=torch.matmul(s_sqrt[:lr, :lr], VT[:lr, :]),
+                    u_parameter=torch.matmul(U[:, :lr], s_sqrt[:lr, :lr]), bias=b
+                ).to(DEVICE).train()
+
+            svd_gate = create_svd_layer(mod_gate)
+            svd_up = create_svd_layer(mod_up)
+
+            optimizer = torch.optim.AdamW(list(svd_gate.parameters()) + list(svd_up.parameters()), lr=5e-4, weight_decay=0.0, fused=True)
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
+            loss_fn = FastHybridLoss(alpha=args.default_alpha, weights=None).to(DEVICE)
+            
+            cpu_inputs = torch.cat(layer_activations, dim=0).pin_memory()
+            cpu_t_gate = torch.cat(targets_gate, dim=0).pin_memory()
+            cpu_t_up = torch.cat(targets_up, dim=0).pin_memory()
+            del layer_activations, targets_gate, targets_up
+            
+            num_samples = cpu_inputs.size(0)
+            pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_batch_size], 
+                           't_g': cpu_t_gate[i:i+args.calib_batch_size],
+                           't_u': cpu_t_up[i:i+args.calib_batch_size]} 
+                          for i in range(0, num_samples, args.calib_batch_size)]
+                          
+            epoch_pbar = tqdm(range(args.gradient_epochs), desc=f"Optimizing Joint SwiGLU ({name_gate} & {name_up})", leave=False)
+            for epoch in epoch_pbar:
+                epoch_loss = 0
+                for b_idx in torch.randperm(len(pre_sliced)).tolist():
+                    b_data = pre_sliced[b_idx]
+                    batch_act = b_data['inp'].to(DEVICE, non_layering=True)
+                    tgt_g = b_data['t_g'].to(DEVICE, non_layering=True)
+                    tgt_u = b_data['t_u'].to(DEVICE, non_layering=True)
                     
-                    with torch.no_grad():
-                        target = activation(batch_tgt)
-                        # FIX: compute loss terms in float32 for numerical stability
-                        target_f32 = target.float()
-                        target_magnitudes = torch.norm(target_f32, p=2, dim=-1)
-                        mag_weights = target_magnitudes / (target_magnitudes.mean() + 1e-8)
-                        target_scale = (target_f32 ** 2).mean() + 1e-8
+                    optimizer.zero_grad(set_to_none=True)
+                    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                        out_g = svd_gate(batch_act)
+                        out_u = svd_up(batch_act)
+                        # SwiGLU activation applied to joint element-wise product
+                        output = activation_fn(out_g) * out_u
                         
-                    loss = loss_fn(output.float(), target_f32, mag_weights, target_scale)
+                        with torch.no_grad():
+                            target = activation_fn(tgt_g) * tgt_u
+                            target_f32 = target.float()
+                            target_mags = torch.norm(target_f32, p=2, dim=-1)
+                            mag_weights = target_mags / (target_mags.mean() + 1e-8)
+                            target_scale = (target_f32 ** 2).mean() + 1e-8
+                        
+                        loss = loss_fn(output.float(), target_f32, mag_weights, target_scale)
+                    
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(list(svd_gate.parameters()) + list(svd_up.parameters()), max_norm=5.0)
+                    optimizer.step()
+                    epoch_loss += loss.item()
                 
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(svd_layer.parameters(), max_norm=5.0)
-                optimizer.step()
-                epoch_loss += loss.item()
-                
-                # Cleanup loop tensors strictly
-                del batch_act, batch_tgt, output, target, loss, target_magnitudes, mag_weights
+                scheduler.step()
+                epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})
             
-            scheduler.step()
-
-            avg_epoch_loss = epoch_loss / num_batches
-            loss_log.append(avg_epoch_loss)
-            epoch_pbar.set_postfix({'loss': f"{avg_epoch_loss:.4f}"})
-
-        losses_per_module[full_name] = loss_log[-1]
-        
-        svd_layer.eval().bfloat16()
-        replace_module_by_name(block, relative_name, svd_layer)
-        completed_layers.add(full_name)
-        
-        # Surgical Memory Cleanup
-        del svd_layer, module, W, U, S, VT, cpu_inputs, cpu_targets, pre_sliced_batches, imp_weights, optimizer, loss_fn, scheduler, b
-        gc.collect()
-        torch.cuda.empty_cache()
-
-    # ---------------------------------------------------------
-    # POST-STEP: Compute NOISY inputs for the NEXT block
-    # (Using the NOW COMPRESSED current block and noisy inputs)
-    # ---------------------------------------------------------
-    next_noisy_states = []
-    # If this is the first block, our "noisy_hidden_states" is just the clean inputs
-    input_states = noisy_hidden_states if 'noisy_hidden_states' in locals() else clean_hidden_states
-    
-    with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-        for i in range(len(input_states)):
-            batch_hidden = input_states[i].to(DEVICE)
-            current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
-            current_args = move_args_to_device(layer_args[i], DEVICE)
-            # block is now compressed!
-            block_out = block(batch_hidden, *current_args, **current_kwargs)[0] 
-            next_noisy_states.append(block_out.cpu().bfloat16())
+            svd_gate.eval().bfloat16()
+            svd_up.eval().bfloat16()
+            replace_module_by_name(layer, name_gate, svd_gate)
+            replace_module_by_name(layer, name_up, svd_up)
+            
+            del svd_gate, svd_up, mod_gate, mod_up, cpu_inputs, cpu_t_gate, cpu_t_up, pre_sliced, optimizer, loss_fn, scheduler
+            gc.collect()
+            torch.cuda.empty_cache()
 
     # Update our rolling states
     clean_hidden_states = next_clean_states
-    noisy_hidden_states = next_noisy_states 
     
-    del next_clean_states, next_noisy_states
-    del teacher_block
-    block.to('cpu')
+    del next_clean_states
+    del teacher_layer
+    layer.to('cpu')
     gc.collect()
     torch.cuda.empty_cache()
 
-if 'noisy_hidden_states' in locals():
-    del clean_hidden_states, layer_kwargs, layer_args, noisy_hidden_states
-else:
-    del clean_hidden_states, layer_kwargs, layer_args
+del clean_hidden_states, layer_kwargs, layer_args
 gc.collect()
 
-torch.save({'model_state_dict': model.state_dict(), 'compressed_layers': completed_layers}, save_path)
+torch.save({'model_state_dict': model.state_dict()}, save_path)
 
 print("\n--- Layer-wise Calibration Complete ---")
 
