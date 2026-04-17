@@ -23,7 +23,7 @@ def main():
     parser.add_argument('--model-name', type=str, default="huggyllama/llama-7b", help='Hugging Face model identifier')
     parser.add_argument('--seqlen', type=int, default=2048, help='Sequence length for the model')
     parser.add_argument('--ratio', type=float, default=0.6, help='Compression ratio (uniform across layers)')
-    parser.add_argument('--calib-samples', type=int, default=128, help='Number of calibration samples')
+    parser.add_argument('--calib-samples', type=int, default=256, help='Number of calibration samples')
     parser.add_argument('--calib-dataset', type=str, default="wikitext2", help='Calibration dataset to use')
     parser.add_argument('--batch-size', type=int, default=1, help='Batch size for calibration')
     parser.add_argument('--output-dir', type=str, default="results_swift", help='Base directory to save results')
@@ -71,7 +71,7 @@ def main():
     for name, module in linear_layers.items():
         out_features = module.out_features
         # Initialize covariance matrix C on CPU to save VRAM
-        layer_covariances[name] = torch.zeros((out_features, out_features), dtype=torch.float32, device='cpu')
+        layer_covariances[name] = torch.zeros((out_features, out_features), dtype=torch.float64, device='cpu')
 
     # Forward hooks
     hooks = []
@@ -79,7 +79,7 @@ def main():
     def get_forward_hook(name):
         def hook(module, input, output):
             # output shape: (batch, seqlen, out_features)
-            Y = output.detach().float().view(-1, output.size(-1))
+            Y = output.detach().to(torch.float64).view(-1, output.size(-1))
             # C += Y^T @ Y
             C = torch.matmul(Y.t(), Y).cpu()
             layer_covariances[name] += C
@@ -111,6 +111,7 @@ def main():
     
     for name, module in tqdm(linear_layers.items(), desc="Compressing Layers"):
         C = layer_covariances[name].to(torch.float32)
+        C = torch.nan_to_num(C, nan=0.0, posinf=1e-5, neginf=-1e-5)
         weight = module.weight.data.float() # shape (out_features, in_features) -> (n, m)
         
         in_features, out_features = module.in_features, module.out_features

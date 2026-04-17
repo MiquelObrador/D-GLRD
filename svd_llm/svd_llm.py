@@ -8,7 +8,7 @@ import torch
 from torch import nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from utils.utils import (replace_module_by_name, get_calib_train_data,
-                   get_truncate, get_unique_path, load_eval_tokenized_dataset)
+                   get_truncate, get_unique_path)
 from modules.modules import SVDLinearLayer
 from tqdm import tqdm
 import argparse
@@ -109,10 +109,12 @@ print("Calibration data loaded.")
 
 model.to(DEVICE)
 
-if "llama" in model_name or "mistral" in model_name or "vicuna" in model_name:
+if "llama" in model_name.lower() or "mistral" in model_name.lower() or "vicuna" in model_name.lower():
     layers = model.model.layers
-elif "opt" in model_name:
+elif "opt" in model_name.lower():
     layers = model.model.decoder.layers
+elif "pythia" in model_name.lower():
+    layers = model.gpt_neox.layers
 
 print("Start obtaining the whitening matrix...")
 
