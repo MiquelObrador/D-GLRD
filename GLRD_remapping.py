@@ -278,8 +278,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             current_mse_weights = imp_weights if args.loss_mse_type == 'weighted' else None    
             loss_fn = FastHybridLoss(alpha=current_alpha, weights=current_mse_weights).to(DEVICE)
             
-            cpu_inputs = torch.cat(layer_activations, dim=0).pin_memory()
-            cpu_targets = torch.cat(layer_targets, dim=0).pin_memory()
+            cpu_inputs = torch.cat(layer_activations, dim=0)
+            cpu_targets = torch.cat(layer_targets, dim=0)
             del layer_activations, layer_targets
             
             num_samples = cpu_inputs.size(0)
@@ -393,9 +393,9 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
             loss_fn = FastHybridLoss(alpha=args.default_alpha, weights=None).to(DEVICE)
             
-            cpu_inputs = torch.cat(layer_activations, dim=0).pin_memory()
-            cpu_t_gate = torch.cat(targets_gate, dim=0).pin_memory()
-            cpu_t_up = torch.cat(targets_up, dim=0).pin_memory()
+            cpu_inputs = torch.cat(layer_activations, dim=0)
+            cpu_t_gate = torch.cat(targets_gate, dim=0)
+            cpu_t_up = torch.cat(targets_up, dim=0)
             del layer_activations, targets_gate, targets_up
             
             num_samples = cpu_inputs.size(0)

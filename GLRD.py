@@ -198,27 +198,33 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             module = layer.get_submodule(relative_name)
 
             # 1. On-The-Fly Activation & Target Gathering
-            layer_activations = []
-            layer_targets = [] 
+            num_samples = len(clean_hidden_states)
+            cpu_inputs = torch.empty((num_samples, args.seqlen, module.in_features), dtype=torch.bfloat16)
+            cpu_targets = torch.empty((num_samples, args.seqlen, module.out_features), dtype=torch.bfloat16)
+            hook_state_in = {"idx": 0}
+            hook_state_out = {"idx": 0}
+
             compute_importance = (args.loss_mse_type == 'weighted')
             running_importance = torch.zeros(module.out_features, dtype=torch.float32) if compute_importance else None
             
             def get_input_hook():
                 def hook(mod, inp, out):
-                    inp_tensor = inp[0].detach().cpu()
+                    inp_tensor = inp[0].detach()
                     if inp_tensor.dim() == 2:
                         inp_tensor = inp_tensor.reshape(1, args.seqlen, -1)
-                    layer_activations.append(inp_tensor.bfloat16())
+                    cpu_inputs[hook_state_in["idx"]] = inp_tensor.cpu().bfloat16()[0]
+                    hook_state_in["idx"] += 1
                 return hook
 
             def get_output_hook():
                 def hook(mod, inp, out):
-                    out_tensor = out.detach().cpu()
+                    out_tensor = out.detach()
                     if out_tensor.dim() == 2: 
                         out_tensor = out_tensor.reshape(1, args.seqlen, -1)
-                    layer_targets.append(out_tensor.bfloat16()) 
+                    cpu_targets[hook_state_out["idx"]] = out_tensor.cpu().bfloat16()[0]
                     if compute_importance:
-                        running_importance.add_(out_tensor.abs().mean(dim=(0, 1)).float())
+                        running_importance.add_(out_tensor.cpu().abs().mean(dim=(0, 1)).float())
+                    hook_state_out["idx"] += 1
                 return hook
                 
             hook_handle = module.register_forward_hook(get_input_hook())
@@ -277,9 +283,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             current_mse_weights = imp_weights if args.loss_mse_type == 'weighted' else None    
             loss_fn = FastHybridLoss(alpha=current_alpha, weights=current_mse_weights).to(DEVICE)
             
-            cpu_inputs = torch.cat(layer_activations, dim=0).pin_memory()
-            cpu_targets = torch.cat(layer_targets, dim=0).pin_memory()
-            del layer_activations, layer_targets
+            # cpu_inputs and cpu_targets are already tensors
             
             num_samples = cpu_inputs.size(0)
             pre_sliced_batches = [{'inp': cpu_inputs[i:i+args.calib_batch_size], 'tgt': cpu_targets[i:i+args.calib_batch_size]} 
@@ -326,23 +330,31 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             mod_gate = layer.get_submodule(name_gate)
             mod_up = layer.get_submodule(name_up)
             
-            layer_activations = []
-            targets_gate, targets_up = [], []
+            num_samples = len(clean_hidden_states)
+            cpu_inputs = torch.empty((num_samples, args.seqlen, mod_gate.in_features), dtype=torch.bfloat16)
+            cpu_t_gate = torch.empty((num_samples, args.seqlen, mod_gate.out_features), dtype=torch.bfloat16)
+            cpu_t_up = torch.empty((num_samples, args.seqlen, mod_up.out_features), dtype=torch.bfloat16)
+            
+            hook_state_in = {"idx": 0}
+            hook_state_gate = {"idx": 0}
+            hook_state_up = {"idx": 0}
             
             def get_input_hook():
                 def hook(mod, inp, out):
-                    inp_tensor = inp[0].detach().cpu()
+                    inp_tensor = inp[0].detach()
                     if inp_tensor.dim() == 2:
                         inp_tensor = inp_tensor.reshape(1, args.seqlen, -1)
-                    layer_activations.append(inp_tensor.bfloat16())
+                    cpu_inputs[hook_state_in["idx"]] = inp_tensor.cpu().bfloat16()[0]
+                    hook_state_in["idx"] += 1
                 return hook
 
-            def get_output_hook(target_list):
+            def get_output_hook(target_tensor, state_dict):
                 def hook(mod, inp, out):
-                    out_tensor = out.detach().cpu()
+                    out_tensor = out.detach()
                     if out_tensor.dim() == 2: 
                         out_tensor = out_tensor.reshape(1, args.seqlen, -1)
-                    target_list.append(out_tensor.bfloat16()) 
+                    target_tensor[state_dict["idx"]] = out_tensor.cpu().bfloat16()[0]
+                    state_dict["idx"] += 1
                 return hook
 
             # Get inputs
@@ -358,8 +370,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             # Get Teacher Targets
             teacher_gate = teacher_layer.get_submodule(name_gate)
             teacher_up = teacher_layer.get_submodule(name_up)
-            h_gate = teacher_gate.register_forward_hook(get_output_hook(targets_gate))
-            h_up = teacher_up.register_forward_hook(get_output_hook(targets_up))
+            h_gate = teacher_gate.register_forward_hook(get_output_hook(cpu_t_gate, hook_state_gate))
+            h_up = teacher_up.register_forward_hook(get_output_hook(cpu_t_up, hook_state_up))
             with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
                 for i in range(len(clean_hidden_states)):
                     batch_hidden = clean_hidden_states[i].to(DEVICE)
@@ -389,11 +401,6 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             optimizer = torch.optim.AdamW(list(svd_gate.parameters()) + list(svd_up.parameters()), lr=5e-4, weight_decay=0.0, fused=True)
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
             loss_fn = FastHybridLoss(alpha=args.default_alpha, weights=None).to(DEVICE)
-            
-            cpu_inputs = torch.cat(layer_activations, dim=0).pin_memory()
-            cpu_t_gate = torch.cat(targets_gate, dim=0).pin_memory()
-            cpu_t_up = torch.cat(targets_up, dim=0).pin_memory()
-            del layer_activations, targets_gate, targets_up
             
             num_samples = cpu_inputs.size(0)
             pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_batch_size], 
