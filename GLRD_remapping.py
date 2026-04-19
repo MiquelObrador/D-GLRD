@@ -56,7 +56,7 @@ if torch.cuda.is_available():
     torch.cuda.empty_cache()
 
 print(f"Loading model: {args.model_name}...")
-model = AutoModelForCausalLM.from_pretrained(args.model_name, torch_dtype=torch.bfloat16)
+model = AutoModelForCausalLM.from_pretrained(args.model_name, torch_dtype=torch.bfloat16, device_map="cpu")
 tokenizer = AutoTokenizer.from_pretrained(args.model_name)
 
 # Ensure parameters don't require gradients to save VRAM natively

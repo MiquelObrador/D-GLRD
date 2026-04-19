@@ -156,7 +156,7 @@ class SVDModel(nn.Module):
                         is_compressed = True
                 else:
                     # Fallback: check if state_dict has SVD keys for this layer
-                    u_key = f"{name}.packed_u"
+                    u_key = f"{name}.us_quan"
                     if u_key in state_dict:
                         is_compressed = True
                 
