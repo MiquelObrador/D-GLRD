@@ -269,8 +269,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                 bias=b,
             ).to(DEVICE).train()
 
-            is_gate_layer = "mlp.gate_proj" in relative_name or "fc1" in relative_name or "dense_h_to_4h" in relative_name or "fc_in" in relative_name
-            activation = activation_fn if (is_gate_layer and use_post_act_calibration) else nn.Identity()
+            is_act_layer = "fc1" in relative_name or "dense_h_to_4h" in relative_name or "fc_in" in relative_name
+            activation = activation_fn if (is_act_layer and use_post_act_calibration) else nn.Identity()
 
             optimizer = torch.optim.AdamW(svd_layer.parameters(), lr=5e-4, weight_decay=0.0, fused=True)
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
