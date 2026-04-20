@@ -9,7 +9,7 @@ from torch import nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers.activations import ACT2FN
 from utils.utils import (replace_module_by_name, get_calib_train_data,
-                   get_dobi_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device)
+                   get_dobi_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device, predict_rank, resolve_dynamic_rank)
 from modules.modules import DobiSVDLinearLayer, FastHybridLoss, Catcher
 from tqdm import tqdm
 import os
@@ -36,6 +36,7 @@ parser.add_argument('--default-alpha', type=float, default=1.0, help='Alpha weig
 parser.add_argument('--loss-mse-type', type=str, choices=['plain', 'weighted'], default='plain', help='Whether base MSE loss uses channel importance weighting (`weighted`) or not (`plain`)')
 parser.add_argument('--loss-cos-type', type=str, choices=['plain', 'weighted'], default='weighted', help='Whether Cosine similarity loss is volume weighted (`weighted`) or not (`plain`)')
 parser.add_argument('--dynamic-ranks', type=str, default=None, help='Path to a JSON file containing dynamic exact low-ranks for each layer.')
+parser.add_argument('--use-heuristic', action='store_true', help='Use heuristic rank prediction instead of constant rank')
 
 args = parser.parse_args()
 
@@ -262,10 +263,13 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             
             out_features, in_features = W.shape
             
-            if dynamic_ranks is not None and full_name in dynamic_ranks:
-                low_rank = dynamic_ranks[full_name]
+            if args.use_heuristic:
+                base_rank = get_dobi_truncate(in_features, out_features, args.ratio)
+                proj_type = relative_name.split('.')[-1]
+                low_rank = predict_rank(layer_idx, proj_type, base_rank, len(transformer_layers))
+                low_rank = max(1, min(low_rank, min(in_features, out_features)))
             else:
-                low_rank = get_dobi_truncate(in_features, out_features, args.ratio)
+                low_rank = resolve_dynamic_rank(full_name, in_features, out_features, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
                 
             print(f"Compressing {layer_name}.{relative_name} | Dims: ({out_features}, {in_features}) | Low rank: {low_rank}")
             

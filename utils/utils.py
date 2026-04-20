@@ -214,7 +214,7 @@ def load_eval_tokenized_dataset(tokenizer,
 
 import math
 
-def resolve_dynamic_rank(name, in_features, out_features, dynamic_ranks, default_ratio, seqlen=2048):
+def resolve_dynamic_rank(name, in_features, out_features, dynamic_ranks, default_ratio, seqlen=2048, fallback_type='standard'):
     """
     Try to obtain a low-rank value for `name` from a dictionary of dynamic ranks.
     Matching strategy:
@@ -252,13 +252,19 @@ def resolve_dynamic_rank(name, in_features, out_features, dynamic_ranks, default
 
     if rank is None:
         # Fallback to existing heuristic
-        rank = get_truncate(in_features, out_features, default_ratio)
+        if fallback_type == 'dobi':
+            rank = get_dobi_truncate(in_features, out_features, default_ratio)
+        else:
+            rank = get_truncate(in_features, out_features, default_ratio)
         
     # Sanitize and bound check
     try:
         rank = int(rank)
     except Exception:
-        rank = int(get_truncate(in_features, out_features, default_ratio))
+        if fallback_type == 'dobi':
+            rank = int(get_dobi_truncate(in_features, out_features, default_ratio))
+        else:
+            rank = int(get_truncate(in_features, out_features, default_ratio))
         
     rank = max(1, min(rank, max_rank))
     return rank
@@ -280,3 +286,52 @@ def get_unique_path(path: str) -> str:
         counter += 1
         new_path = f"{base}_{counter}{ext}"
     return new_path
+
+def predict_rank(layer_idx, proj_type, base_rank, total_layers=32):
+    """
+    Predicts the heuristic rank for a specific matrix layer and type.
+    
+    Args:
+        layer_idx (int): The current layer index (e.g., 0 to 31).
+        proj_type (str): The projection type (e.g., 'q_proj', 'v_proj').
+        base_rank (int): The uniform baseline rank for this target ratio.
+        total_layers (int): The total number of layers in the model.
+        
+    Returns:
+        int: The heuristically predicted low rank.
+    """
+    
+    # 1. Base Multipliers (Derived from the Bar Chart Averages)
+    base_multipliers = {
+        'v_proj': 1.31,
+        'down_proj': 1.10,
+        'up_proj': 1.025,
+        'gate_proj': 0.985,
+        'q_proj': 0.86,
+        'k_proj': 0.84,
+        'o_proj': 0.75
+    }
+    
+    # Default to 1.0 (uniform) if projection type is unknown
+    base_scalar = base_multipliers.get(proj_type, 1.0)
+    
+    # 2. Depth Modulation (Derived from the Line Chart trends)
+    # Normalize depth to range [-1, 1] to easily center parabolas at the middle layer
+    normalized_depth = (layer_idx - (total_layers / 2)) / (total_layers / 2)
+    depth_modifier = 1.0 
+    
+    if proj_type == 'v_proj':
+        # Inverted U-shape: Penalize the edges, boost the middle layers
+        # Example empirical fit: y = 1.0 - 0.3 * x^2
+        depth_modifier = 1.0 - 0.3 * (normalized_depth ** 2)
+        
+    elif proj_type == 'o_proj':
+        # U-shape: Boost the edges (relative to average), heavily penalize the middle
+        # Example empirical fit: y = 1.0 + 0.5 * x^2
+        depth_modifier = 1.0 + 0.5 * (normalized_depth ** 2)
+
+    # 3. Calculate Final Rank
+    heuristic_rank = int(base_rank * base_scalar * depth_modifier)
+    
+    # Ensure rank is at least 1
+    return max(1, heuristic_rank)
