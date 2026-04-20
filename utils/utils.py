@@ -212,6 +212,57 @@ def load_eval_tokenized_dataset(tokenizer,
     test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=batch_size, shuffle=False)
     return test_loader
 
+import math
+
+def resolve_dynamic_rank(name, in_features, out_features, dynamic_ranks, default_ratio, seqlen=2048):
+    """
+    Try to obtain a low-rank value for `name` from a dictionary of dynamic ranks.
+    Matching strategy:
+      1) exact key match
+      2) suffix match (json_key endswith name) to be robust to prefixes
+      3) fallback to get_truncate(in_features, out_features, default_ratio)
+      
+    Ensures rank is at least 1 and <= min(in_features, out_features).
+    """
+    max_rank = min(in_features, out_features)
+    rank = None
+    
+    if dynamic_ranks is None:
+        dynamic_ranks = {}
+
+    def calc_rank_from_gamma(gamma):
+        m, n = out_features, in_features
+        cut = min(n, m) / seqlen
+        if cut > 1:
+            return min(m, n, max(1, cut * math.ceil(gamma)))
+        else:
+            return min(m, n, max(1, math.ceil(gamma)))
+
+    # Exact match
+    if name in dynamic_ranks and dynamic_ranks[name] is not None:
+        rank = calc_rank_from_gamma(float(dynamic_ranks[name]))
+    else:
+        # Try suffix matches (prefer the shortest matching suffix)
+        for k, v in dynamic_ranks.items():
+            if v is None:
+                continue
+            if k.endswith(name) or name.endswith(k):
+                rank = calc_rank_from_gamma(float(v))
+                break
+
+    if rank is None:
+        # Fallback to existing heuristic
+        rank = get_truncate(in_features, out_features, default_ratio)
+        
+    # Sanitize and bound check
+    try:
+        rank = int(rank)
+    except Exception:
+        rank = int(get_truncate(in_features, out_features, default_ratio))
+        
+    rank = max(1, min(rank, max_rank))
+    return rank
+
 def get_truncate(in_features, out_features, ratio, rank_step=32):
     ratio = round(in_features * out_features * ratio / (in_features + out_features)) + (rank_step//2)
     return ratio// rank_step * rank_step

@@ -9,7 +9,7 @@ from torch import nn
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers.activations import ACT2FN
 from utils.utils import (replace_module_by_name, get_calib_train_data,
-                   get_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device)
+                   get_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device, resolve_dynamic_rank)
 from modules.modules import SVDLinearLayer, FastHybridLoss, Catcher
 from tqdm import tqdm
 import os
@@ -268,10 +268,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             
             out_features, in_features = W.shape
             
-            if dynamic_ranks is not None and full_name in dynamic_ranks:
-                low_rank = int(dynamic_ranks[full_name])
-            else:
-                low_rank = get_truncate(in_features, out_features, args.ratio)
+            low_rank = resolve_dynamic_rank(full_name, in_features, out_features, dynamic_ranks, args.ratio, args.seqlen)
                 
             print(f"Compressing {full_name} | Dims: ({out_features}, {in_features}) | Low rank: {low_rank}")
             
@@ -402,10 +399,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                 out_f, in_f = W.shape
                 
                 full_mod_name = f"{layer_name}.{name}"
-                if dynamic_ranks is not None and full_mod_name in dynamic_ranks:
-                    lr = int(dynamic_ranks[full_mod_name])
-                else:
-                    lr = get_truncate(in_f, out_f, args.ratio)
+                lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen)
                     
                 print(f"Compressing {full_mod_name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W, full_matrices=False)
