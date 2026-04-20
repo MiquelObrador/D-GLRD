@@ -35,8 +35,17 @@ parser.add_argument('--qk-alpha', type=float, default=0.25, help='Alpha weight f
 parser.add_argument('--default-alpha', type=float, default=1.0, help='Alpha weight for default linear layers')
 parser.add_argument('--loss-mse-type', type=str, choices=['plain', 'weighted'], default='plain', help='Whether base MSE loss uses channel importance weighting (`weighted`) or not (`plain`)')
 parser.add_argument('--loss-cos-type', type=str, choices=['plain', 'weighted'], default='weighted', help='Whether Cosine similarity loss is volume weighted (`weighted`) or not (`plain`)')
+parser.add_argument('--dynamic-ranks', type=str, default=None, help='Path to a JSON file containing dynamic exact low-ranks for each layer.')
 
 args = parser.parse_args()
+
+if args.dynamic_ranks:
+    import json
+    with open(args.dynamic_ranks, 'r') as f:
+        dynamic_ranks = json.load(f)
+    print(f"Loaded dynamic ranks from {args.dynamic_ranks}")
+else:
+    dynamic_ranks = None
 
 DEVICE = "cuda"
 
@@ -252,7 +261,12 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             b = module.bias.data.clone().to(DEVICE) if getattr(module, 'bias', None) is not None else None
             
             out_features, in_features = W.shape
-            low_rank = get_dobi_truncate(in_features, out_features, args.ratio)
+            
+            if dynamic_ranks is not None and full_name in dynamic_ranks:
+                low_rank = dynamic_ranks[full_name]
+            else:
+                low_rank = get_dobi_truncate(in_features, out_features, args.ratio)
+                
             print(f"Compressing {layer_name}.{relative_name} | Dims: ({out_features}, {in_features}) | Low rank: {low_rank}")
             
             U, S, VT = torch.linalg.svd(W, full_matrices=False)
@@ -371,12 +385,17 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             h_gate.remove()
             h_up.remove()
 
-            def create_svd_layer(mod, name):
+            def create_svd_layer(mod, name, full_name):
                 mod.to(DEVICE).float()
                 W = mod.weight.data.clone().to(DEVICE)
                 b = mod.bias.data.clone().to(DEVICE) if getattr(mod, 'bias', None) is not None else None
                 out_f, in_f = W.shape
-                lr = get_dobi_truncate(in_f, out_f, args.ratio)
+                
+                if dynamic_ranks is not None and full_name in dynamic_ranks:
+                    lr = dynamic_ranks[full_name]
+                else:
+                    lr = get_dobi_truncate(in_f, out_f, args.ratio)
+                    
                 print(f"Compressing {layer_name}.{name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W, full_matrices=False)
                 usigma = U[:, :lr] * S[:lr].unsqueeze(0)
@@ -386,8 +405,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                     u_parameter=usigma, bias=b
                 ).to(DEVICE).train()
 
-            svd_gate = create_svd_layer(mod_gate, name_gate)
-            svd_up = create_svd_layer(mod_up, name_up)
+            svd_gate = create_svd_layer(mod_gate, name_gate, full_gate)
+            svd_up = create_svd_layer(mod_up, name_up, full_up)
 
             optimizer = torch.optim.AdamW(list(svd_gate.parameters()) + list(svd_up.parameters()), lr=5e-4, weight_decay=0.0, fused=True)
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)

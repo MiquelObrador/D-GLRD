@@ -1,10 +1,10 @@
 #!/bin/bash
 
 # Define the model to evaluate
-MODEL="huggyllama/llama-7b"
+MODEL="meta-llama/Llama-2-7b-hf"
 
 # Define the compression ratios to experiment with
-RATIOS=(0.8 0.6 0.4)
+RATIOS=(0.4 0.5 0.6)
 
 # Go to the root directory
 cd "$(dirname "$0")/.."
@@ -19,8 +19,11 @@ for ratio in "${RATIOS[@]}"; do
     echo "========================================"
     echo ">>> Running experiment for Ratio: $ratio"
     echo "========================================"
+
+    # We are working with llama2-7b, that has 4096 tokens as context window, so we will set the calibration samples to 128 (instead of 256)
+    # That way we will have the same number of tokens for calibration as other models with 256 samples and 2048 tokens context window ()
     
-    bash scripts/run_and_evaluate.sh --model-name "$MODEL" --ratio "$ratio"
+    bash scripts/run_and_evaluate.sh --model-name "$MODEL" --ratio "$ratio" --calib-samples 128 --seqlen 4096
     
     if [ $? -ne 0 ]; then
         echo "Warning: Experiment for ratio $ratio exited with a non-zero status. Continuing to the next..."

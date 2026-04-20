@@ -35,6 +35,7 @@ while [[ "$#" -gt 0 ]]; do
         --default-alpha) DEFAULT_ALPHA="$2"; shift ;;
         --loss-mse-type) LOSS_MSE_TYPE="$2"; shift ;;
         --loss-cos-type) LOSS_COS_TYPE="$2"; shift ;;
+        --dynamic-ranks) DYNAMIC_RANKS="$2"; shift ;;
         -h|--help) 
             echo "Usage: $0 [options]"
             echo "Options:"
@@ -53,6 +54,7 @@ while [[ "$#" -gt 0 ]]; do
             echo "  --default-alpha <float>      Default alpha (default: 1.0)"
             echo "  --loss-mse-type <plain|weighted> MSE type (default: plain)"
             echo "  --loss-cos-type <plain|weighted> Cos type (default: weighted)"
+            echo "  --dynamic-ranks <path>       Path to JSON file with dynamic exact low-ranks"
             exit 0
             ;;
         *) echo "Unknown parameter passed: $1"; exit 1 ;;
@@ -77,6 +79,9 @@ echo "QK Alpha: $QK_ALPHA"
 echo "Default Alpha: $DEFAULT_ALPHA"
 echo "Loss MSE Type: $LOSS_MSE_TYPE"
 echo "Loss Cos Type: $LOSS_COS_TYPE"
+if [ -n "$DYNAMIC_RANKS" ]; then
+    echo "Dynamic Ranks: $DYNAMIC_RANKS"
+fi
 echo "========================================"
 
 # Change to the root so that GLRD_remapping.py is in the present working directory
@@ -102,6 +107,6 @@ python GLRD_remapping.py \
     --qk-alpha "$QK_ALPHA" \
     --default-alpha "$DEFAULT_ALPHA" \
     --loss-mse-type "$LOSS_MSE_TYPE" \
-    --loss-cos-type "$LOSS_COS_TYPE" > "$LOG_FILE"
+    --loss-cos-type "$LOSS_COS_TYPE" ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"} > "$LOG_FILE"
 
 echo "GLRD execution completed."
