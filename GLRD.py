@@ -35,8 +35,17 @@ parser.add_argument('--qk-alpha', type=float, default=0.25, help='Alpha weight f
 parser.add_argument('--default-alpha', type=float, default=1.0, help='Alpha weight for default linear layers')
 parser.add_argument('--loss-mse-type', type=str, choices=['plain', 'weighted'], default='plain', help='Whether base MSE loss uses channel importance weighting (`weighted`) or not (`plain`)')
 parser.add_argument('--loss-cos-type', type=str, choices=['plain', 'weighted'], default='weighted', help='Whether Cosine similarity loss is volume weighted (`weighted`) or not (`plain`)')
+parser.add_argument('--dynamic-ranks', type=str, default=None, help='Path to a JSON file containing dynamic exact low-ranks for each layer.')
 
 args = parser.parse_args()
+
+if args.dynamic_ranks:
+    import json
+    with open(args.dynamic_ranks, 'r') as f:
+        dynamic_ranks = json.load(f)
+    print(f"Loaded dynamic ranks from {args.dynamic_ranks}")
+else:
+    dynamic_ranks = None
 
 DEVICE = "cuda"
 
@@ -258,8 +267,13 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             b = module.bias.data.clone().to(DEVICE) if getattr(module, 'bias', None) is not None else None
             
             out_features, in_features = W.shape
-            low_rank = get_truncate(in_features, out_features, args.ratio)
-            print(f"Compressing {layer_name}.{relative_name} | Dims: ({out_features}, {in_features}) | Low rank: {low_rank}")
+            
+            if dynamic_ranks is not None and full_name in dynamic_ranks:
+                low_rank = int(dynamic_ranks[full_name])
+            else:
+                low_rank = get_truncate(in_features, out_features, args.ratio)
+                
+            print(f"Compressing {full_name} | Dims: ({out_features}, {in_features}) | Low rank: {low_rank}")
             
             U, S, VT = torch.linalg.svd(W, full_matrices=False)
             s_sqrt = torch.diag(torch.sqrt(S))
@@ -386,8 +400,14 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                 W = mod.weight.data.clone().to(DEVICE)
                 b = mod.bias.data.clone().to(DEVICE) if getattr(mod, 'bias', None) is not None else None
                 out_f, in_f = W.shape
-                lr = get_truncate(in_f, out_f, args.ratio)
-                print(f"Compressing {layer_name}.{name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
+                
+                full_mod_name = f"{layer_name}.{name}"
+                if dynamic_ranks is not None and full_mod_name in dynamic_ranks:
+                    lr = int(dynamic_ranks[full_mod_name])
+                else:
+                    lr = get_truncate(in_f, out_f, args.ratio)
+                    
+                print(f"Compressing {full_mod_name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W, full_matrices=False)
                 s_sqrt = torch.diag(torch.sqrt(S))
                 return SVDLinearLayer(
