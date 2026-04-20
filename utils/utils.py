@@ -237,17 +237,27 @@ def resolve_dynamic_rank(name, in_features, out_features, dynamic_ranks, default
             return min(m, n, max(1, cut * math.ceil(gamma)))
         else:
             return min(m, n, max(1, math.ceil(gamma)))
+        
+    # Check if the dict is dobi-style (contains gamma values floats) or direct rank values (integers), 
+    # if it's dobi-style, we need to convert gamma to rank using the formula derived from the paper's method section. 
+    # If it's direct rank values, we can use them as is (after ensuring they are integers and within bounds).
+
+    def parse_dynamic_val(val):
+        if isinstance(val, float) or (isinstance(val, str) and '.' in str(val)):
+            return calc_rank_from_gamma(float(val))
+        else:
+            return int(val)
 
     # Exact match
     if name in dynamic_ranks and dynamic_ranks[name] is not None:
-        rank = calc_rank_from_gamma(float(dynamic_ranks[name]))
+        rank = parse_dynamic_val(dynamic_ranks[name])
     else:
         # Try suffix matches (prefer the shortest matching suffix)
         for k, v in dynamic_ranks.items():
             if v is None:
                 continue
             if k.endswith(name) or name.endswith(k):
-                rank = calc_rank_from_gamma(float(v))
+                rank = parse_dynamic_val(v)
                 break
 
     if rank is None:

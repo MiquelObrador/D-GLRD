@@ -35,8 +35,10 @@ parser.add_argument('--qk-alpha', type=float, default=0.25, help='Alpha weight f
 parser.add_argument('--default-alpha', type=float, default=1.0, help='Alpha weight for default linear layers')
 parser.add_argument('--loss-mse-type', type=str, choices=['plain', 'weighted'], default='plain', help='Whether base MSE loss uses channel importance weighting (`weighted`) or not (`plain`)')
 parser.add_argument('--loss-cos-type', type=str, choices=['plain', 'weighted'], default='weighted', help='Whether Cosine similarity loss is volume weighted (`weighted`) or not (`plain`)')
-parser.add_argument('--dynamic-ranks', type=str, default=None, help='Path to a JSON file containing dynamic exact low-ranks for each layer.')
-parser.add_argument('--use-heuristic', action='store_true', help='Use heuristic rank prediction instead of constant rank')
+
+rank_group = parser.add_mutually_exclusive_group()
+rank_group.add_argument('--dynamic-ranks', type=str, default=None, help='Path to a JSON file containing dynamic exact low-ranks for each layer.')
+rank_group.add_argument('--use-heuristic', action='store_true', help='Use heuristic rank prediction instead of constant rank')
 
 args = parser.parse_args()
 
