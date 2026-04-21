@@ -36,6 +36,7 @@ while [[ "$#" -gt 0 ]]; do
         --loss-mse-type) LOSS_MSE_TYPE="$2"; shift ;;
         --loss-cos-type) LOSS_COS_TYPE="$2"; shift ;;
         --dynamic-ranks) DYNAMIC_RANKS="$2"; shift ;;
+        --use-heuristic) USE_HEURISTIC="true"; ;;
         -h|--help) 
             echo "Usage: $0 [options]"
             echo "Options:"
@@ -108,6 +109,6 @@ python GLRD.py \
     --qk-alpha "$QK_ALPHA" \
     --default-alpha "$DEFAULT_ALPHA" \
     --loss-mse-type "$LOSS_MSE_TYPE" \
-    --loss-cos-type "$LOSS_COS_TYPE" ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"} > "$LOG_FILE"
+    --loss-cos-type "$LOSS_COS_TYPE" ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"} ${USE_HEURISTIC:+--use-heuristic} > "$LOG_FILE"
 
 echo "GLRD execution completed."

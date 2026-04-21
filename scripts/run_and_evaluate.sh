@@ -38,6 +38,7 @@ while [[ "$#" -gt 0 ]]; do
         --loss-mse-type) LOSS_MSE_TYPE="$2"; shift ;;
         --loss-cos-type) LOSS_COS_TYPE="$2"; shift ;;
         --dynamic-ranks) DYNAMIC_RANKS="$2"; shift ;;
+        --use-heuristic) USE_HEURISTIC="true"; ;;
         -h|--help) 
             echo "Usage: $0 [options]"
             echo "Options include all flags from run_glrd.sh, plus:"
@@ -72,7 +73,8 @@ bash scripts/run_glrd.sh \
     --default-alpha "$DEFAULT_ALPHA" \
     --loss-mse-type "$LOSS_MSE_TYPE" \
     --loss-cos-type "$LOSS_COS_TYPE" \
-    ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"}
+    ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"} \
+    ${USE_HEURISTIC:+--use-heuristic}
 
 # Determine the name of the generated model file using the exact logic from GLRD.py
 MODEL_BASENAME=$(basename "$MODEL_NAME")
