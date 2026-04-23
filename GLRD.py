@@ -6,8 +6,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import torch
 from torch import nn
+import torch.nn.functional as F
+import math
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers.activations import ACT2FN
+from transformers.models.llama.modeling_llama import apply_rotary_pos_emb
 from utils.utils import (replace_module_by_name, get_calib_train_data,
                    get_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device, resolve_dynamic_rank, predict_rank)
 from modules.modules import SVDLinearLayer, FastHybridLoss, Catcher
@@ -112,6 +115,24 @@ clean_hidden_states = []
 layer_kwargs = [] # Stores kwargs (like positional embeddings/masks) for each batch
 layer_args = []   # Stores positional args (like attention_mask/position_ids) for each batch
 
+
+def add_rope_to_kwargs(layer, kwargs, device, seqlen):
+    if 'position_embeddings' in kwargs and kwargs['position_embeddings'] is not None:
+        return kwargs
+    if not (hasattr(layer, 'self_attn') and hasattr(layer.self_attn, 'rotary_emb')):
+        return kwargs
+    position_ids = kwargs.get('position_ids')
+    if position_ids is None:
+        position_ids = torch.arange(seqlen, device=device).unsqueeze(0)
+    else:
+        position_ids = position_ids.to(device)
+    with torch.no_grad():
+        head_dim = layer.self_attn.head_dim
+        dummy = torch.zeros(1, seqlen, head_dim, device=device)
+        cos, sin = layer.self_attn.rotary_emb(dummy, position_ids)
+        kwargs['position_embeddings'] = (cos, sin)
+    return kwargs
+
 # --- FIX: Keep model on DEVICE for the quick catch phase ---
 model.eval().to(DEVICE)
 
@@ -205,6 +226,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
         for i in range(len(clean_hidden_states)):
             batch_hidden = clean_hidden_states[i].to(DEVICE)
             current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+            current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
             current_args = move_args_to_device(layer_args[i], DEVICE)
             layer_out = layer(batch_hidden, *current_args, **current_kwargs)[0] 
             next_clean_states.append(layer_out.cpu().bfloat16())
@@ -239,6 +261,29 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                         processed_linears.add(name)
                         processed_linears.add(gate_name)
                     continue
+
+        if "q_proj" in name:
+            prefix = name.replace("q_proj", "")
+            k_name = prefix + "k_proj"
+            v_name = prefix + "v_proj"
+            if k_name in linear_names_set and v_name in linear_names_set:
+                grouped_linears.append([name, k_name, v_name])
+                processed_linears.add(name)
+                processed_linears.add(k_name)
+                processed_linears.add(v_name)
+                continue
+        elif "k_proj" in name or "v_proj" in name:
+            prefix = name.replace("k_proj", "").replace("v_proj", "")
+            q_name = prefix + "q_proj"
+            k_name = prefix + "k_proj"
+            v_name = prefix + "v_proj"
+            if q_name in linear_names_set and k_name in linear_names_set and v_name in linear_names_set:
+                if q_name not in processed_linears:
+                    grouped_linears.append([q_name, k_name, v_name])
+                    processed_linears.add(q_name)
+                    processed_linears.add(k_name)
+                    processed_linears.add(v_name)
+                continue
 
         grouped_linears.append([name])
         processed_linears.add(name)
@@ -284,6 +329,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                 for i in range(len(clean_hidden_states)):
                     batch_hidden = clean_hidden_states[i].to(DEVICE)
                     current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
                     current_args = move_args_to_device(layer_args[i], DEVICE)
                     _ = layer(batch_hidden, *current_args, **current_kwargs) 
             hook_handle.remove()
@@ -294,6 +340,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                 for i in range(len(clean_hidden_states)):
                     batch_hidden = clean_hidden_states[i].to(DEVICE)
                     current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
                     current_args = move_args_to_device(layer_args[i], DEVICE)
                     _ = teacher_layer(batch_hidden, *current_args, **current_kwargs) 
             hook_handle.remove()
@@ -380,6 +427,239 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             gc.collect()
             torch.cuda.empty_cache()
 
+        elif len(group) == 3 and "q_proj" in group[0] and "k_proj" in group[1] and "v_proj" in group[2]:
+            # Joint optimization for Q, K, and V
+            name_q, name_k, name_v = group[0], group[1], group[2]
+            full_q, full_k, full_v = f"{layer_name}.{name_q}", f"{layer_name}.{name_k}", f"{layer_name}.{name_v}"
+            mod_q = layer.get_submodule(name_q)
+            mod_k = layer.get_submodule(name_k)
+            mod_v = layer.get_submodule(name_v)
+
+            num_samples = len(clean_hidden_states)
+            cpu_inputs = torch.empty((num_samples, args.seqlen, mod_q.in_features), dtype=torch.bfloat16)
+            cpu_t_q = torch.empty((num_samples, args.seqlen, mod_q.out_features), dtype=torch.bfloat16)
+            cpu_t_k = torch.empty((num_samples, args.seqlen, mod_k.out_features), dtype=torch.bfloat16)
+            cpu_t_v = torch.empty((num_samples, args.seqlen, mod_v.out_features), dtype=torch.bfloat16)
+            
+            hook_state_in = {"idx": 0}
+            hook_state_q = {"idx": 0}
+            hook_state_k = {"idx": 0}
+            hook_state_v = {"idx": 0}
+
+            def get_input_hook():
+                def hook(mod, inp, out):
+                    inp_tensor = inp[0].detach()
+                    if inp_tensor.dim() == 2:
+                        inp_tensor = inp_tensor.reshape(1, args.seqlen, -1)
+                    cpu_inputs[hook_state_in["idx"]] = inp_tensor.cpu().bfloat16()[0]
+                    hook_state_in["idx"] += 1
+                return hook
+
+            def get_output_hook_q():
+                def hook(mod, inp, out):
+                    out_tensor = out.detach()
+                    if out_tensor.dim() == 2: 
+                        out_tensor = out_tensor.reshape(1, args.seqlen, -1)
+                    cpu_t_q[hook_state_q["idx"]] = out_tensor.cpu().bfloat16()[0]
+                    hook_state_q["idx"] += 1
+                return hook
+
+            def get_output_hook_k():
+                def hook(mod, inp, out):
+                    out_tensor = out.detach()
+                    if out_tensor.dim() == 2: 
+                        out_tensor = out_tensor.reshape(1, args.seqlen, -1)
+                    cpu_t_k[hook_state_k["idx"]] = out_tensor.cpu().bfloat16()[0]
+                    hook_state_k["idx"] += 1
+                return hook
+
+            def get_output_hook_v():
+                def hook(mod, inp, out):
+                    out_tensor = out.detach()
+                    if out_tensor.dim() == 2: 
+                        out_tensor = out_tensor.reshape(1, args.seqlen, -1)
+                    cpu_t_v[hook_state_v["idx"]] = out_tensor.cpu().bfloat16()[0]
+                    hook_state_v["idx"] += 1
+                return hook
+
+            hook_handle = mod_q.register_forward_hook(get_input_hook())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
+                    current_args = move_args_to_device(layer_args[i], DEVICE)
+                    _ = layer(batch_hidden, *current_args, **current_kwargs) 
+            hook_handle.remove()
+
+            teacher_q = teacher_layer.get_submodule(name_q)
+            teacher_k = teacher_layer.get_submodule(name_k)
+            teacher_v = teacher_layer.get_submodule(name_v)
+            h_q = teacher_q.register_forward_hook(get_output_hook_q())
+            h_k = teacher_k.register_forward_hook(get_output_hook_k())
+            h_v = teacher_v.register_forward_hook(get_output_hook_v())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
+                    current_args = move_args_to_device(layer_args[i], DEVICE)
+                    _ = teacher_layer(batch_hidden, *current_args, **current_kwargs) 
+            h_q.remove()
+            h_k.remove()
+            h_v.remove()
+
+            def create_svd_layer(mod, name):
+                mod.to(DEVICE).float()
+                W = mod.weight.data.clone().to(DEVICE)
+                b = mod.bias.data.clone().to(DEVICE) if getattr(mod, 'bias', None) is not None else None
+                out_f, in_f = W.shape
+                
+                full_mod_name = f"{layer_name}.{name}"
+                if getattr(args, 'use_heuristic', False):
+                    lr = normalized_heuristic_ranks[full_mod_name]
+                else:
+                    lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen)
+                    
+                print(f"Compressing {full_mod_name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
+                U, S, VT = torch.linalg.svd(W, full_matrices=False)
+                s_sqrt = torch.diag(torch.sqrt(S))
+                return SVDLinearLayer(
+                    vt_parameter=torch.matmul(s_sqrt[:lr, :lr], VT[:lr, :]),
+                    u_parameter=torch.matmul(U[:, :lr], s_sqrt[:lr, :lr]), bias=b
+                ).to(DEVICE).train()
+
+            svd_q = create_svd_layer(mod_q, name_q)
+            svd_k = create_svd_layer(mod_k, name_k)
+            svd_v = create_svd_layer(mod_v, name_v)
+
+            optimizer = torch.optim.AdamW(list(svd_q.parameters()) + list(svd_k.parameters()) + list(svd_v.parameters()), lr=5e-4, weight_decay=0.0, fused=True)
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
+            
+            # Using KLDivLoss to match probabilities
+            criterion = nn.KLDivLoss(reduction='batchmean', log_target=True).to(DEVICE)
+
+            current_alpha = args.qk_alpha
+            current_mse_weights = None
+
+            loss_fn = FastHybridLoss(alpha=current_alpha, weights=current_mse_weights).to(DEVICE)
+            
+            num_samples = cpu_inputs.size(0)
+            pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_batch_size], 
+                           't_q': cpu_t_q[i:i+args.calib_batch_size],
+                           't_k': cpu_t_k[i:i+args.calib_batch_size],
+                           't_v': cpu_t_v[i:i+args.calib_batch_size]} 
+                          for i in range(0, num_samples, args.calib_batch_size)]
+
+            num_heads = model.config.num_attention_heads
+            num_kv_heads = getattr(model.config, 'num_key_value_heads', num_heads)
+            hidden_size = model.config.hidden_size
+            head_dim = hidden_size // num_heads
+
+            # cos/sin are identical for all samples (position-only, not content-dependent)
+            pe = layer_kwargs[0].get('position_embeddings')
+            if pe is not None:
+                cos, sin = pe[0].to(DEVICE), pe[1].to(DEVICE)
+            else:
+                # fallback: recompute from position_ids
+                position_ids = layer_kwargs[0]['position_ids'].to(DEVICE)
+                dummy = torch.zeros(1, args.seqlen, mod_q.out_features, device=DEVICE)
+                cos, sin = layer.self_attn.rotary_emb(dummy, position_ids)
+
+            def compute_logits(q_states, k_states, cos, sin, num_h, num_kv_h, h_dim, bsz, seqlen):
+                q_states = q_states.view(bsz, seqlen, num_h, h_dim).transpose(1, 2)
+                k_states = k_states.view(bsz, seqlen, num_kv_h, h_dim).transpose(1, 2)
+                
+                # Apply RoPE before the matmul — this is the fix
+                q_states, k_states = apply_rotary_pos_emb(q_states, k_states, cos, sin)
+                
+                if num_kv_h != num_h:
+                    k_states = k_states.repeat_interleave(num_h // num_kv_h, dim=1)
+                
+                logits = torch.matmul(q_states, k_states.transpose(2, 3)) / math.sqrt(h_dim)
+                causal_mask = torch.triu(torch.ones(seqlen, seqlen, device=logits.device), diagonal=1).bool()
+                logits = logits.masked_fill(causal_mask, -1e9)
+                return logits
+
+            epoch_pbar = tqdm(range(args.gradient_epochs), desc=f"Optimizing Q,K,V ({name_q}, {name_k}, {name_v})", leave=False)
+            for epoch in epoch_pbar:
+                epoch_loss = 0
+                for b_idx in torch.randperm(len(pre_sliced)).tolist():
+                    b_data = pre_sliced[b_idx]
+                    batch_act = b_data['inp'].to(DEVICE, non_blocking=True)
+                    tgt_q = b_data['t_q'].to(DEVICE, non_blocking=True)
+                    tgt_k = b_data['t_k'].to(DEVICE, non_blocking=True)
+                    tgt_v = b_data['t_v'].to(DEVICE, non_blocking=True)
+                    
+                    optimizer.zero_grad(set_to_none=True)
+                    loss_accum = 0
+                    
+                    for micro_b in range(batch_act.size(0)):
+                        act_m = batch_act[micro_b:micro_b+1]
+                        tgt_q_m = tgt_q[micro_b:micro_b+1]
+                        tgt_k_m = tgt_k[micro_b:micro_b+1]
+                        tgt_v_m = tgt_v[micro_b:micro_b+1]
+                        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                            out_q = svd_q(act_m).float()
+                            out_k = svd_k(act_m).float()
+                            out_v = svd_v(act_m).float()
+                            tgt_q_f = tgt_q_m.float()
+                            tgt_k_f = tgt_k_m.float()
+                            tgt_v_f = tgt_v_m.float()
+                            
+                            
+                            with torch.no_grad():
+                                teacher_logits = compute_logits(tgt_q_f, tgt_k_f, cos, sin, num_heads, num_kv_heads, head_dim, 1, args.seqlen)
+                                teacher_probs = F.softmax(teacher_logits, dim=-1)
+                                tgt_v_states = tgt_v_f.view(1, args.seqlen, num_kv_heads, head_dim).transpose(1, 2)
+                                if num_kv_heads != num_heads:
+                                    tgt_v_states = tgt_v_states.repeat_interleave(num_heads // num_kv_heads, dim=1)
+
+                                target = torch.matmul(teacher_probs, tgt_v_states)
+
+                                target_f32 = target.float()
+                                target_mags = torch.norm(target_f32, p=2, dim=-1)
+                                if args.loss_cos_type == 'weighted':
+                                    mag_weights = target_mags / (target_mags.mean() + 1e-8)
+                                else:
+                                    mag_weights = torch.ones_like(target_mags)
+                                target_scale = (target_f32 ** 2).mean() + 1e-8
+
+                            student_logits = compute_logits(out_q, out_k, cos, sin, num_heads, num_kv_heads, head_dim, 1, args.seqlen)    
+                            student_probs = F.softmax(student_logits, dim=-1)
+                            # process V
+                            out_v_states = out_v.view(1, args.seqlen, num_kv_heads, head_dim).transpose(1, 2)
+                            
+                            if num_kv_heads != num_heads:
+                                out_v_states = out_v_states.repeat_interleave(num_heads // num_kv_heads, dim=1)
+                            
+                            # calculate attention output
+                            student_attn_out = torch.matmul(student_probs, out_v_states)
+
+                            micro_loss = loss_fn(student_attn_out.float(), target_f32, mag_weights, target_scale) + criterion(F.log_softmax(student_logits, dim=-1), F.log_softmax(teacher_logits, dim=-1))
+                        
+                        (micro_loss / batch_act.size(0)).backward()
+                        loss_accum += micro_loss.item()
+                    
+                    torch.nn.utils.clip_grad_norm_(list(svd_q.parameters()) + list(svd_k.parameters()) + list(svd_v.parameters()), max_norm=5.0)
+                    optimizer.step()
+                    epoch_loss += loss_accum / batch_act.size(0)
+                
+                scheduler.step()
+                epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})
+            
+            svd_q.eval().bfloat16()
+            svd_k.eval().bfloat16()
+            svd_v.eval().bfloat16()
+            replace_module_by_name(layer, name_q, svd_q)
+            replace_module_by_name(layer, name_k, svd_k)
+            replace_module_by_name(layer, name_v, svd_v)
+            
+            del svd_q, svd_k, svd_v, mod_q, mod_k, mod_v, cpu_inputs, cpu_t_q, cpu_t_k, cpu_t_v, pre_sliced, optimizer, loss_fn, scheduler, criterion
+            del teacher_q, teacher_k, teacher_v, teacher_logits, student_logits, teacher_probs, student_probs, target, tgt_v_states, out_v_states, target_f32, target_mags, mag_weights, target_scale
+            gc.collect()
+            torch.cuda.empty_cache()
+
         else:
             # Joint optimization for SwiGLU (gate_proj and up_proj)
             name_gate, name_up = group[0], group[1]
@@ -420,6 +700,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                 for i in range(len(clean_hidden_states)):
                     batch_hidden = clean_hidden_states[i].to(DEVICE)
                     current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
                     current_args = move_args_to_device(layer_args[i], DEVICE)
                     _ = layer(batch_hidden, *current_args, **current_kwargs) 
             hook_handle.remove()
@@ -433,6 +714,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                 for i in range(len(clean_hidden_states)):
                     batch_hidden = clean_hidden_states[i].to(DEVICE)
                     current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
                     current_args = move_args_to_device(layer_args[i], DEVICE)
                     _ = teacher_layer(batch_hidden, *current_args, **current_kwargs) 
             h_gate.remove()
