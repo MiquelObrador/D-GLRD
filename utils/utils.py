@@ -313,14 +313,14 @@ def predict_rank(layer_idx, proj_type, base_rank, total_layers=32):
     
     # 1. Base Multipliers (Derived from the Bar Chart Averages)
     base_multipliers = {
-        'v_proj': 1.31,
-        'down_proj': 1.10,
-        'up_proj': 1.025,
-        'gate_proj': 0.985,
-        'q_proj': 0.86,
-        'k_proj': 0.84,
-        'o_proj': 0.75
-    }
+    "q_proj": 0.6665122122936266,
+    "k_proj": 0.6020142083864071,
+    "v_proj": 1.3964435284633836,
+    "o_proj": 0.770997718350368,
+    "gate_proj": 1.0639712570728022,
+    "up_proj": 1.155618415370818,
+    "down_proj": 1.344442660062595
+}
     
     # Default to 1.0 (uniform) if projection type is unknown
     base_scalar = base_multipliers.get(proj_type, 1.0)

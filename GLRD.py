@@ -139,6 +139,46 @@ transformer_layers[0] = original_layer_0
 model.to('cpu')
 torch.cuda.empty_cache()
 
+# --- PRE-COMPUTE AND NORMALIZE HEURISTIC RANKS ---
+if args.use_heuristic:
+    print("Normalizing heuristic ranks globally to hit exact target ratio...")
+    total_target_params = 0
+    total_raw_heuristic_params = 0
+    raw_ranks = {}
+    
+    total_layers = len(transformer_layers)
+    for layer_idx, layer in enumerate(transformer_layers):
+        layer_name = f"{layer_prefix}.{layer_idx}"
+        for sub_name, module in layer.named_modules():
+            if isinstance(module, nn.Linear):
+                full_name = f"{layer_name}.{sub_name}"
+                in_f, out_f = module.in_features, module.out_features
+                
+                # Original target budget for this layer (what SVD would ideally consume)
+                target_params = (in_f * out_f * args.ratio)
+                total_target_params += target_params
+                
+                # Raw heuristic parameter cost
+                base_rank = get_truncate(in_f, out_f, args.ratio)
+                proj_type = sub_name.split('.')[-1]
+                raw_rank = predict_rank(layer_idx, proj_type, base_rank, total_layers)
+                
+                raw_ranks[full_name] = {'rank': raw_rank, 'in_f': in_f, 'out_f': out_f}
+                total_raw_heuristic_params += raw_rank * (in_f + out_f)
+    
+    # Correction scalar
+    normalization_factor = total_target_params / total_raw_heuristic_params if total_raw_heuristic_params > 0 else 1.0
+    
+    # Pass 2: Normalize and store
+    normalized_heuristic_ranks = {}
+    for full_name, info in raw_ranks.items():
+        adjusted_rank = max(1, int(round(info['rank'] * normalization_factor)))
+        # Ensure it doesn't exceed matrix dimensions
+        adjusted_rank = min(adjusted_rank, min(info['in_f'], info['out_f']))
+        normalized_heuristic_ranks[full_name] = adjusted_rank
+    
+    print(f"Heuristic normalization factor: {normalization_factor:.4f}")
+
 # 2. Iterate layer by layer
 for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Transformer layers")):
     layer_name = f"{layer_prefix}.{layer_idx}"
@@ -272,10 +312,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             out_features, in_features = W.shape
             
             if args.use_heuristic:
-                base_rank = get_truncate(in_features, out_features, args.ratio)
-                proj_type = relative_name.split('.')[-1]
-                low_rank = predict_rank(layer_idx, proj_type, base_rank, len(transformer_layers))
-                low_rank = max(1, min(low_rank, min(in_features, out_features)))
+                low_rank = normalized_heuristic_ranks[full_name]
             else:
                 low_rank = resolve_dynamic_rank(full_name, in_features, out_features, dynamic_ranks, args.ratio, args.seqlen)
                 
@@ -408,7 +445,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                 out_f, in_f = W.shape
                 
                 full_mod_name = f"{layer_name}.{name}"
-                lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen)
+                if getattr(args, 'use_heuristic', False):
+                    lr = normalized_heuristic_ranks[full_mod_name]
+                else:
+                    lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen)
                     
                 print(f"Compressing {full_mod_name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W, full_matrices=False)
