@@ -17,17 +17,16 @@ ENV/
 .DS_Store
 
 # Project specific directories (data, cache, and results)
-benchmark_results/
 datasets/
 cache/
 layer_cache/
-results/
-results_remapping/
 
 # Large model files / weights and outputs
 *.pt
 *.bin
 *.safetensors
-ablations/
-ablations_results/
-ablations_benchmarks/
+ABLATIONS/
+EXPERIMENTS/
+dynamic_ranks/
+swift_svd/
+svd_llm/
