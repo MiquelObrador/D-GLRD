@@ -12,7 +12,7 @@ BATCH_SIZE=1
 OUTPUT_DIR_BASE="results"
 SEED=42
 ACT_FUNC="aware"
-QK_ALPHA=0.25
+QK_ALPHA=1.0
 DEFAULT_ALPHA=1.0
 LOSS_MSE_TYPE="plain"
 LOSS_COS_TYPE="weighted"
@@ -37,6 +37,7 @@ while [[ "$#" -gt 0 ]]; do
         --loss-cos-type) LOSS_COS_TYPE="$2"; shift ;;
         --dynamic-ranks) DYNAMIC_RANKS="$2"; shift ;;
         --use-heuristic) USE_HEURISTIC="true"; ;;
+        --no-joint-qkv) NO_JOINT_QKV="true"; ;;
         -h|--help) 
             echo "Usage: $0 [options]"
             echo "Options:"
@@ -51,11 +52,12 @@ while [[ "$#" -gt 0 ]]; do
             echo "  --output-dir-base <path>     Output directory (default: results)"
             echo "  --seed <int>                 Random seed (default: 42)"
             echo "  --act-func <aware|unaware>   Act function mode (default: aware)"
-            echo "  --qk-alpha <float>           QK alpha (default: 0.25)"
+            echo "  --qk-alpha <float>           QK alpha (default: 1.0)"
             echo "  --default-alpha <float>      Default alpha (default: 1.0)"
             echo "  --loss-mse-type <plain|weighted> MSE type (default: plain)"
             echo "  --loss-cos-type <plain|weighted> Cos type (default: weighted)"
             echo "  --dynamic-ranks <path>       Path to JSON file with dynamic exact low-ranks"
+            echo "  --no-joint-qkv               Disable joint optimization for Q, K, and V projections"
             exit 0
             ;;
         *) echo "Unknown parameter passed: $1"; exit 1 ;;
@@ -109,6 +111,6 @@ python GLRD.py \
     --qk-alpha "$QK_ALPHA" \
     --default-alpha "$DEFAULT_ALPHA" \
     --loss-mse-type "$LOSS_MSE_TYPE" \
-    --loss-cos-type "$LOSS_COS_TYPE" ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"} ${USE_HEURISTIC:+--use-heuristic} > "$LOG_FILE"
+    --loss-cos-type "$LOSS_COS_TYPE" ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"} ${USE_HEURISTIC:+--use-heuristic} ${NO_JOINT_QKV:+--no-joint-qkv} > "$LOG_FILE"
 
 echo "GLRD execution completed."

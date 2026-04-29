@@ -267,3 +267,26 @@ class FastHybridLoss(nn.Module):
         normalized_base_loss = diff.mean() / target_scale
 
         return self.alpha * normalized_base_loss + (1.0 - self.alpha) * weighted_directional_error
+
+
+class SplitSVD_QKV(nn.Module):
+    def __init__(self, svd_q, svd_k, svd_v, num_heads, head_size):
+        super().__init__()
+        self.svd_q = svd_q
+        self.svd_k = svd_k
+        self.svd_v = svd_v
+        self.num_heads = num_heads
+        self.head_size = head_size
+        
+    def forward(self, x):
+        q = self.svd_q(x) 
+        k = self.svd_k(x)
+        v = self.svd_v(x)
+        
+        q_res = q.view(*q.shape[:-1], self.num_heads, 1, self.head_size)
+        k_res = k.view(*k.shape[:-1], self.num_heads, 1, self.head_size)
+        v_res = v.view(*v.shape[:-1], self.num_heads, 1, self.head_size)
+        
+        qkv = torch.cat([q_res, k_res, v_res], dim=-2)
+        qkv = qkv.view(*q.shape[:-1], -1) 
+        return qkv

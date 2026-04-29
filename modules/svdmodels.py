@@ -2,7 +2,7 @@
 
 import torch.nn as nn
 import torch
-from modules.modules import SVDLinearLayer, DobiSVDLinearLayer
+from modules.modules import SVDLinearLayer, DobiSVDLinearLayer, SplitSVD_QKV
 from utils.utils import replace_module_by_name, get_truncate, get_dobi_truncate
 from tqdm import tqdm
 from utils.quantize_llm import quantize_linear_layer
@@ -52,7 +52,8 @@ class SVDModel(nn.Module):
                 else:
                     # Fallback: check if state_dict has SVD keys for this layer
                     u_key = f"{name}.u_linear.weight"
-                    if u_key in state_dict:
+                    split_u_key = f"{name}.svd_q.u_linear.weight"
+                    if u_key in state_dict or split_u_key in state_dict:
                         is_compressed = True
                 
                 if is_compressed:
@@ -66,6 +67,35 @@ class SVDModel(nn.Module):
             
             out_features, in_features = W.shape
             
+            # Determine if this is a SplitSVD_QKV module
+            split_u_key = f"{name}.svd_q.u_linear.weight"
+            if split_u_key in state_dict:
+                num_heads = model.config.num_attention_heads
+                hidden_size = model.config.hidden_size
+                head_size = hidden_size // num_heads
+                
+                def create_dummy_svd(part_name):
+                    p_u_key = f"{name}.{part_name}.u_linear.weight"
+                    p_vt_key = f"{name}.{part_name}.vt_linear.weight"
+                    p_b_key = f"{name}.{part_name}.u_linear.bias"
+                    
+                    rank = state_dict[p_u_key].shape[1]
+                    out_f = state_dict[p_u_key].shape[0]
+                    in_f = state_dict[p_vt_key].shape[1]
+                    bias_tensor = torch.empty(out_f, device='meta') if p_b_key in state_dict else None
+                    
+                    vt_param = torch.empty(rank, in_f, device='meta')
+                    u_param = torch.empty(out_f, rank, device='meta')
+                    return SVDLinearLayer(vt_param, u_param, bias=bias_tensor, from_savepoint=True)
+
+                svd_q = create_dummy_svd("svd_q")
+                svd_k = create_dummy_svd("svd_k")
+                svd_v = create_dummy_svd("svd_v")
+                
+                svd_layer = SplitSVD_QKV(svd_q, svd_k, svd_v, num_heads, head_size)
+                replace_module_by_name(model, name, svd_layer)
+                continue
+
             # Determine the low rank
             u_key = f"{name}.u_linear.weight"
             if u_key in state_dict:

@@ -13,7 +13,7 @@ from transformers.activations import ACT2FN
 from transformers.models.llama.modeling_llama import apply_rotary_pos_emb
 from utils.utils import (replace_module_by_name, get_calib_train_data,
                    get_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device, resolve_dynamic_rank, predict_rank)
-from modules.modules import SVDLinearLayer, FastHybridLoss, Catcher
+from modules.modules import SVDLinearLayer, FastHybridLoss, Catcher, SplitSVD_QKV
 from tqdm import tqdm
 import os
 import argparse
@@ -34,10 +34,12 @@ parser.add_argument('--batch-size', type=int, default=1, help='Batch size for gl
 parser.add_argument('--output-dir-base', type=str, default="results", help='Base directory to save results')
 parser.add_argument('--seed', type=int, default=42, help='Random seed for reproducibility')
 parser.add_argument('--act-func', type=str, choices=['aware', 'unaware'], default='aware', help='Whether to apply activation function before computing local loss (aware) or not (unaware)')
-parser.add_argument('--qk-alpha', type=float, default=0.25, help='Alpha weight for q_proj and k_proj losses')
+parser.add_argument('--qk-alpha', type=float, default=1.0, help='Alpha weight for q_proj and k_proj losses')
 parser.add_argument('--default-alpha', type=float, default=1.0, help='Alpha weight for default linear layers')
 parser.add_argument('--loss-mse-type', type=str, choices=['plain', 'weighted'], default='plain', help='Whether base MSE loss uses channel importance weighting (`weighted`) or not (`plain`)')
 parser.add_argument('--loss-cos-type', type=str, choices=['plain', 'weighted'], default='weighted', help='Whether Cosine similarity loss is volume weighted (`weighted`) or not (`plain`)')
+parser.add_argument('--no-joint-qkv', action='store_false', dest='joint_qkv', help='Disable joint optimization for Q, K, and V projections')
+parser.set_defaults(joint_qkv=True)
 
 rank_group = parser.add_mutually_exclusive_group()
 rank_group.add_argument('--dynamic-ranks', type=str, default=None, help='Path to a JSON file containing dynamic exact low-ranks for each layer.')
@@ -61,6 +63,9 @@ torch.cuda.manual_seed_all(args.seed)
 torch.backends.cudnn.deterministic = True
 torch.backends.cudnn.benchmark = False
 
+print("Flash SDP enabled:", torch.backends.cuda.flash_sdp_enabled())
+print("Math SDP enabled:", torch.backends.cuda.math_sdp_enabled())
+print("Mem‑efficient SDP enabled:", torch.backends.cuda.mem_efficient_sdp_enabled())
 # Ensure directories exist
 os.makedirs(args.output_dir_base, exist_ok=True)
 
@@ -97,7 +102,8 @@ use_post_act_calibration = (args.act_func == 'aware')
 print(
     f"Activation: '{act_type}'  |  "
     f"act-func: {args.act_func}  |  "
-    f"post-act calibration={'enabled' if use_post_act_calibration else 'disabled'}"
+    f"post-act calibration={'enabled' if use_post_act_calibration else 'disabled'}  |  "
+    f"joint-qkv: {args.joint_qkv}"
 )
 
 print("Loading calibration data...")
@@ -201,7 +207,7 @@ if args.use_heuristic:
     print(f"Heuristic normalization factor: {normalization_factor:.4f}")
 
 # 2. Iterate layer by layer
-for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Transformer layers")):
+for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Transformer layers | Joint QKV: {args.joint_qkv}")):
     layer_name = f"{layer_prefix}.{layer_idx}"
     
     linear_names_in_layer = []
@@ -262,27 +268,32 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                         processed_linears.add(gate_name)
                     continue
 
-        if "q_proj" in name:
-            prefix = name.replace("q_proj", "")
-            k_name = prefix + "k_proj"
-            v_name = prefix + "v_proj"
-            if k_name in linear_names_set and v_name in linear_names_set:
-                grouped_linears.append([name, k_name, v_name])
-                processed_linears.add(name)
-                processed_linears.add(k_name)
-                processed_linears.add(v_name)
-                continue
-        elif "k_proj" in name or "v_proj" in name:
-            prefix = name.replace("k_proj", "").replace("v_proj", "")
-            q_name = prefix + "q_proj"
-            k_name = prefix + "k_proj"
-            v_name = prefix + "v_proj"
-            if q_name in linear_names_set and k_name in linear_names_set and v_name in linear_names_set:
-                if q_name not in processed_linears:
-                    grouped_linears.append([q_name, k_name, v_name])
-                    processed_linears.add(q_name)
+        if args.joint_qkv:
+            if "q_proj" in name:
+                prefix = name.replace("q_proj", "")
+                k_name = prefix + "k_proj"
+                v_name = prefix + "v_proj"
+                if k_name in linear_names_set and v_name in linear_names_set:
+                    grouped_linears.append([name, k_name, v_name])
+                    processed_linears.add(name)
                     processed_linears.add(k_name)
                     processed_linears.add(v_name)
+                    continue
+            elif "k_proj" in name or "v_proj" in name:
+                prefix = name.replace("k_proj", "").replace("v_proj", "")
+                q_name = prefix + "q_proj"
+                k_name = prefix + "k_proj"
+                v_name = prefix + "v_proj"
+                if q_name in linear_names_set and k_name in linear_names_set and v_name in linear_names_set:
+                    if q_name not in processed_linears:
+                        grouped_linears.append([q_name, k_name, v_name])
+                        processed_linears.add(q_name)
+                        processed_linears.add(k_name)
+                        processed_linears.add(v_name)
+                    continue
+            elif "query_key_value" in name:
+                grouped_linears.append([name, "SPLIT_QKV"])
+                processed_linears.add(name)
                 continue
 
         grouped_linears.append([name])
@@ -536,10 +547,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             optimizer = torch.optim.AdamW(list(svd_q.parameters()) + list(svd_k.parameters()) + list(svd_v.parameters()), lr=5e-4, weight_decay=0.0, fused=True)
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
             
-            # Using KLDivLoss to match probabilities
-            criterion = nn.KLDivLoss(reduction='batchmean', log_target=True).to(DEVICE)
-
-            current_alpha = args.qk_alpha
+            current_alpha = args.default_alpha
             current_mse_weights = None
 
             loss_fn = FastHybridLoss(alpha=current_alpha, weights=current_mse_weights).to(DEVICE)
@@ -566,20 +574,19 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                 dummy = torch.zeros(1, args.seqlen, mod_q.out_features, device=DEVICE)
                 cos, sin = layer.self_attn.rotary_emb(dummy, position_ids)
 
-            def compute_logits(q_states, k_states, cos, sin, num_h, num_kv_h, h_dim, bsz, seqlen):
-                q_states = q_states.view(bsz, seqlen, num_h, h_dim).transpose(1, 2)
-                k_states = k_states.view(bsz, seqlen, num_kv_h, h_dim).transpose(1, 2)
+            def compute_qkv_states(q, k, v, cos, sin, num_h, num_kv_h, h_dim, bsz, seqlen):
+                q_states = q.view(bsz, seqlen, num_h, h_dim).transpose(1, 2)
+                k_states = k.view(bsz, seqlen, num_kv_h, h_dim).transpose(1, 2)
+                v_states = v.view(bsz, seqlen, num_kv_h, h_dim).transpose(1, 2)
                 
-                # Apply RoPE before the matmul — this is the fix
+                # Apply RoPE before the attention
                 q_states, k_states = apply_rotary_pos_emb(q_states, k_states, cos, sin)
                 
                 if num_kv_h != num_h:
                     k_states = k_states.repeat_interleave(num_h // num_kv_h, dim=1)
+                    v_states = v_states.repeat_interleave(num_h // num_kv_h, dim=1)
                 
-                logits = torch.matmul(q_states, k_states.transpose(2, 3)) / math.sqrt(h_dim)
-                causal_mask = torch.triu(torch.ones(seqlen, seqlen, device=logits.device), diagonal=1).bool()
-                logits = logits.masked_fill(causal_mask, -1e9)
-                return logits
+                return q_states, k_states, v_states
 
             epoch_pbar = tqdm(range(args.gradient_epochs), desc=f"Optimizing Q,K,V ({name_q}, {name_k}, {name_v})", leave=False)
             for epoch in epoch_pbar:
@@ -607,15 +614,9 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                             tgt_k_f = tgt_k_m.float()
                             tgt_v_f = tgt_v_m.float()
                             
-                            
                             with torch.no_grad():
-                                teacher_logits = compute_logits(tgt_q_f, tgt_k_f, cos, sin, num_heads, num_kv_heads, head_dim, 1, args.seqlen)
-                                teacher_probs = F.softmax(teacher_logits, dim=-1)
-                                tgt_v_states = tgt_v_f.view(1, args.seqlen, num_kv_heads, head_dim).transpose(1, 2)
-                                if num_kv_heads != num_heads:
-                                    tgt_v_states = tgt_v_states.repeat_interleave(num_heads // num_kv_heads, dim=1)
-
-                                target = torch.matmul(teacher_probs, tgt_v_states)
+                                t_q_st, t_k_st, t_v_st = compute_qkv_states(tgt_q_f, tgt_k_f, tgt_v_f, cos, sin, num_heads, num_kv_heads, head_dim, 1, args.seqlen)
+                                target = F.scaled_dot_product_attention(t_q_st, t_k_st, t_v_st, is_causal=True)
 
                                 target_f32 = target.float()
                                 target_mags = torch.norm(target_f32, p=2, dim=-1)
@@ -625,18 +626,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                                     mag_weights = torch.ones_like(target_mags)
                                 target_scale = (target_f32 ** 2).mean() + 1e-8
 
-                            student_logits = compute_logits(out_q, out_k, cos, sin, num_heads, num_kv_heads, head_dim, 1, args.seqlen)    
-                            student_probs = F.softmax(student_logits, dim=-1)
-                            # process V
-                            out_v_states = out_v.view(1, args.seqlen, num_kv_heads, head_dim).transpose(1, 2)
-                            
-                            if num_kv_heads != num_heads:
-                                out_v_states = out_v_states.repeat_interleave(num_heads // num_kv_heads, dim=1)
-                            
-                            # calculate attention output
-                            student_attn_out = torch.matmul(student_probs, out_v_states)
+                            s_q_st, s_k_st, s_v_st = compute_qkv_states(out_q, out_k, out_v, cos, sin, num_heads, num_kv_heads, head_dim, 1, args.seqlen)
+                            student_attn_out = F.scaled_dot_product_attention(s_q_st, s_k_st, s_v_st, is_causal=True)
 
-                            micro_loss = loss_fn(student_attn_out.float(), target_f32, mag_weights, target_scale) + criterion(F.log_softmax(student_logits, dim=-1), F.log_softmax(teacher_logits, dim=-1))
+                            micro_loss = loss_fn(student_attn_out.float(), target_f32, mag_weights, target_scale)
                         
                         (micro_loss / batch_act.size(0)).backward()
                         loss_accum += micro_loss.item()
@@ -655,8 +648,353 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             replace_module_by_name(layer, name_k, svd_k)
             replace_module_by_name(layer, name_v, svd_v)
             
-            del svd_q, svd_k, svd_v, mod_q, mod_k, mod_v, cpu_inputs, cpu_t_q, cpu_t_k, cpu_t_v, pre_sliced, optimizer, loss_fn, scheduler, criterion
-            del teacher_q, teacher_k, teacher_v, teacher_logits, student_logits, teacher_probs, student_probs, target, tgt_v_states, out_v_states, target_f32, target_mags, mag_weights, target_scale
+            del svd_q, svd_k, svd_v, mod_q, mod_k, mod_v, cpu_inputs, cpu_t_q, cpu_t_k, cpu_t_v, pre_sliced, optimizer, loss_fn, scheduler
+            del teacher_q, teacher_k, teacher_v, target, target_f32, target_mags, mag_weights, target_scale
+            gc.collect()
+            torch.cuda.empty_cache()
+
+        elif len(group) == 1 and "query_key_value" in group[0]:
+            # --- Pythia / GPT-NeoX QKV Separation ---
+            relative_name = group[0]
+            full_name = f"{layer_name}.{relative_name}"
+            module = layer.get_submodule(relative_name)
+
+            layer_activations = []
+            layer_targets = []
+            
+            def get_input_hook():
+                def hook(mod, inp, out):
+                    inp_tensor = inp[0].detach().cpu()
+                    if inp_tensor.dim() == 2: inp_tensor = inp_tensor.reshape(1, args.seqlen, -1)
+                    layer_activations.append(inp_tensor.bfloat16())
+                return hook
+
+            def get_output_hook():
+                def hook(mod, inp, out):
+                    out_tensor = out.detach().cpu()
+                    if out_tensor.dim() == 2: out_tensor = out_tensor.reshape(1, args.seqlen, -1)
+                    layer_targets.append(out_tensor.bfloat16()) 
+                return hook
+
+            hook_handle = module.register_forward_hook(get_input_hook())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
+                    current_args = move_args_to_device(layer_args[i], DEVICE)
+                    _ = layer(batch_hidden, *current_args, **current_kwargs) 
+            hook_handle.remove()
+
+            teacher_module = teacher_layer.get_submodule(relative_name)
+            hook_handle = teacher_module.register_forward_hook(get_output_hook())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
+                    current_args = move_args_to_device(layer_args[i], DEVICE)
+                    _ = teacher_layer(batch_hidden, *current_args, **current_kwargs) 
+            hook_handle.remove()
+            
+            cpu_inputs = torch.cat(layer_activations, dim=0).pin_memory()
+            cpu_targets = torch.cat(layer_targets, dim=0).pin_memory()
+            del layer_activations, layer_targets
+
+            num_heads = model.config.num_attention_heads
+            hidden_size = model.config.hidden_size
+            head_size = hidden_size // num_heads
+
+            # De-interleave teacher targets: [batch, seq, num_heads, 3, head_size]
+            b_s, s_s = cpu_targets.shape[0], cpu_targets.shape[1]
+            reshaped_targets = cpu_targets.view(b_s, s_s, num_heads, 3, head_size)
+            tgt_q = reshaped_targets[:, :, :, 0, :].reshape(b_s, s_s, hidden_size)
+            tgt_k = reshaped_targets[:, :, :, 1, :].reshape(b_s, s_s, hidden_size)
+            tgt_v = reshaped_targets[:, :, :, 2, :].reshape(b_s, s_s, hidden_size)
+
+            # Separate weights
+            module.to(DEVICE).float()
+            W = module.weight.data.clone().to(DEVICE)
+            # W shape is [3 * hidden, hidden]. Reshape to [num_heads, 3, head_size, hidden]
+            W_reshaped = W.view(num_heads, 3, head_size, hidden_size)
+            W_q = W_reshaped[:, 0, :, :].reshape(hidden_size, hidden_size)
+            W_k = W_reshaped[:, 1, :, :].reshape(hidden_size, hidden_size)
+            W_v = W_reshaped[:, 2, :, :].reshape(hidden_size, hidden_size)
+
+            b_q = b_k = b_v = None
+            if getattr(module, 'bias', None) is not None:
+                b = module.bias.data.clone().to(DEVICE)
+                b_reshaped = b.view(num_heads, 3, head_size)
+                b_q = b_reshaped[:, 0, :].reshape(hidden_size)
+                b_k = b_reshaped[:, 1, :].reshape(hidden_size)
+                b_v = b_reshaped[:, 2, :].reshape(hidden_size)
+
+            def create_svd(W_part, b_part):
+                out_f, in_f = W_part.shape
+                if getattr(args, 'use_heuristic', False):
+                    lr_orig = normalized_heuristic_ranks.get(full_name, get_truncate(in_f, out_f * 3, args.ratio))
+                    lr = max(1, lr_orig * 2 // 3)
+                else:
+                    lr_orig = resolve_dynamic_rank(full_name, in_f, out_f * 3, dynamic_ranks, args.ratio, args.seqlen)
+                    lr = max(1, lr_orig * 2 // 3)
+                    
+                U, S, VT = torch.linalg.svd(W_part, full_matrices=False)
+                s_sqrt = torch.diag(torch.sqrt(S))
+                return SVDLinearLayer(
+                    vt_parameter=torch.matmul(s_sqrt[:lr, :lr], VT[:lr, :]),
+                    u_parameter=torch.matmul(U[:, :lr], s_sqrt[:lr, :lr]),
+                    bias=b_part,
+                ).to(DEVICE).train()
+
+            svd_q = create_svd(W_q, b_q)
+            svd_k = create_svd(W_k, b_k)
+            svd_v = create_svd(W_v, b_v)
+
+            optimizer = torch.optim.AdamW(list(svd_q.parameters()) + list(svd_k.parameters()) + list(svd_v.parameters()), lr=5e-4, weight_decay=0.0, fused=True)
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
+            loss_fn_qk = FastHybridLoss(alpha=args.qk_alpha, weights=None).to(DEVICE)
+            loss_fn_v = FastHybridLoss(alpha=args.default_alpha, weights=None).to(DEVICE)
+
+            num_samples = cpu_inputs.size(0)
+            pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_batch_size], 
+                           't_q': tgt_q[i:i+args.calib_batch_size].to(DEVICE, non_blocking=True),
+                           't_k': tgt_k[i:i+args.calib_batch_size].to(DEVICE, non_blocking=True),
+                           't_v': tgt_v[i:i+args.calib_batch_size].to(DEVICE, non_blocking=True)} 
+                          for i in range(0, num_samples, args.calib_batch_size)]
+
+            epoch_pbar = tqdm(range(args.gradient_epochs), desc=f"Optimizing separated QKV {relative_name}", leave=False)
+            for epoch in epoch_pbar:
+                epoch_loss = 0
+                for b_idx in torch.randperm(len(pre_sliced)).tolist():
+                    b_data = pre_sliced[b_idx]
+                    batch_act = b_data['inp'].to(DEVICE, non_blocking=True)
+                    t_q, t_k, t_v = b_data['t_q'], b_data['t_k'], b_data['t_v']
+
+                    optimizer.zero_grad(set_to_none=True)
+                    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                        out_q = svd_q(batch_act)
+                        out_k = svd_k(batch_act)
+                        out_v = svd_v(batch_act)
+                        
+                        def compute_loss(out, tgt, cur_loss_fn):
+                            target_f32 = tgt.float()
+                            with torch.no_grad():
+                                target_mags = torch.norm(target_f32, p=2, dim=-1)
+                                if args.loss_cos_type == 'weighted':
+                                    mag_weights = target_mags / (target_mags.mean() + 1e-8)
+                                else:
+                                    mag_weights = torch.ones_like(target_mags)
+                                target_scale = (target_f32 ** 2).mean() + 1e-8
+                            return cur_loss_fn(out.float(), target_f32, mag_weights, target_scale)
+
+                        loss = compute_loss(out_q, t_q, loss_fn_qk) + compute_loss(out_k, t_k, loss_fn_qk) + compute_loss(out_v, t_v, loss_fn_v)
+
+                    loss.backward()
+                    torch.nn.utils.clip_grad_norm_(list(svd_q.parameters()) + list(svd_k.parameters()) + list(svd_v.parameters()), max_norm=5.0)
+                    optimizer.step()
+                    epoch_loss += loss.item()
+
+                scheduler.step()
+                epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})
+
+            svd_q.eval().bfloat16()
+            svd_k.eval().bfloat16()
+            svd_v.eval().bfloat16()
+
+            split_qkv_module = SplitSVD_QKV(svd_q, svd_k, svd_v, num_heads, head_size).to(DEVICE)
+            replace_module_by_name(layer, relative_name, split_qkv_module)
+            
+            del svd_q, svd_k, svd_v, module, split_qkv_module, W, W_reshaped, W_q, W_k, W_v, cpu_inputs, cpu_targets, pre_sliced, optimizer, scheduler, reshaped_targets, tgt_q, tgt_k, tgt_v
+            del loss_fn_qk, loss_fn_v
+            gc.collect()
+            torch.cuda.empty_cache()
+
+        elif len(group) == 2 and group[1] == "SPLIT_QKV":
+            name_qkv = group[0]
+            full_qkv = f"{layer_name}.{name_qkv}"
+            mod_qkv = layer.get_submodule(name_qkv)
+
+            num_samples = len(clean_hidden_states)
+            cpu_inputs = torch.empty((num_samples, args.seqlen, mod_qkv.in_features), dtype=torch.bfloat16)
+            cpu_t_qkv = torch.empty((num_samples, args.seqlen, mod_qkv.out_features), dtype=torch.bfloat16)
+            
+            hook_state_in = {"idx": 0}
+            hook_state_qkv = {"idx": 0}
+
+            def get_input_hook():
+                def hook(mod, inp, out):
+                    inp_tensor = inp[0].detach()
+                    if inp_tensor.dim() == 2:
+                        inp_tensor = inp_tensor.reshape(1, args.seqlen, -1)
+                    cpu_inputs[hook_state_in["idx"]] = inp_tensor.cpu().bfloat16()[0]
+                    hook_state_in["idx"] += 1
+                return hook
+
+            def get_output_hook_qkv():
+                def hook(mod, inp, out):
+                    out_tensor = out.detach()
+                    if out_tensor.dim() == 2: 
+                        out_tensor = out_tensor.reshape(1, args.seqlen, -1)
+                    cpu_t_qkv[hook_state_qkv["idx"]] = out_tensor.cpu().bfloat16()[0]
+                    hook_state_qkv["idx"] += 1
+                return hook
+
+            hook_handle = mod_qkv.register_forward_hook(get_input_hook())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
+                    current_args = move_args_to_device(layer_args[i], DEVICE)
+                    _ = layer(batch_hidden, *current_args, **current_kwargs) 
+            hook_handle.remove()
+
+            teacher_qkv = teacher_layer.get_submodule(name_qkv)
+            h_qkv = teacher_qkv.register_forward_hook(get_output_hook_qkv())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
+                    current_args = move_args_to_device(layer_args[i], DEVICE)
+                    _ = teacher_layer(batch_hidden, *current_args, **current_kwargs) 
+            h_qkv.remove()
+
+            num_heads = model.config.num_attention_heads
+            hidden_size = model.config.hidden_size
+            head_dim = hidden_size // num_heads
+            num_kv_heads = getattr(model.config, 'num_key_value_heads', num_heads)
+
+            W_qkv = mod_qkv.weight.data.clone().to(DEVICE).float()
+            b_qkv = mod_qkv.bias.data.clone().to(DEVICE).float() if getattr(mod_qkv, 'bias', None) is not None else None
+            
+            W_reshaped = W_qkv.view(num_heads, 3, head_dim, -1)
+            W_q = W_reshaped[:, 0, :, :].reshape(num_heads * head_dim, -1)
+            W_k = W_reshaped[:, 1, :, :].reshape(num_heads * head_dim, -1)
+            W_v = W_reshaped[:, 2, :, :].reshape(num_heads * head_dim, -1)
+
+            if b_qkv is not None:
+                b_reshaped = b_qkv.view(num_heads, 3, head_dim)
+                b_q = b_reshaped[:, 0, :].reshape(num_heads * head_dim)
+                b_k = b_reshaped[:, 1, :].reshape(num_heads * head_dim)
+                b_v = b_reshaped[:, 2, :].reshape(num_heads * head_dim)
+            else:
+                b_q = b_k = b_v = None
+
+            def create_svd_layer_from_W(W_part, b_part, part_name):
+                out_f, in_f = W_part.shape
+                if getattr(args, 'use_heuristic', False):
+                    lr_orig = normalized_heuristic_ranks.get(full_qkv, get_truncate(in_f, out_f * 3, args.ratio))
+                    lr = max(1, lr_orig * 2 // 3)
+                else:
+                    lr_orig = resolve_dynamic_rank(full_qkv, in_f, out_f * 3, dynamic_ranks, args.ratio, args.seqlen)
+                    lr = max(1, lr_orig * 2 // 3)
+                    
+                print(f"Compressing {full_qkv} part {part_name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
+                U, S, VT = torch.linalg.svd(W_part, full_matrices=False)
+                s_sqrt = torch.diag(torch.sqrt(S))
+                return SVDLinearLayer(
+                    vt_parameter=torch.matmul(s_sqrt[:lr, :lr], VT[:lr, :]),
+                    u_parameter=torch.matmul(U[:, :lr], s_sqrt[:lr, :lr]), bias=b_part
+                ).to(DEVICE).train()
+
+            svd_q = create_svd_layer_from_W(W_q, b_q, "q_proj")
+            svd_k = create_svd_layer_from_W(W_k, b_k, "k_proj")
+            svd_v = create_svd_layer_from_W(W_v, b_v, "v_proj")
+
+            optimizer = torch.optim.AdamW(list(svd_q.parameters()) + list(svd_k.parameters()) + list(svd_v.parameters()), lr=5e-4, weight_decay=0.0, fused=True)
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
+            loss_fn = FastHybridLoss(alpha=args.default_alpha, weights=None).to(DEVICE)
+            
+            t_reshaped = cpu_t_qkv.view(num_samples, args.seqlen, num_heads, 3, head_dim)
+            cpu_t_q = t_reshaped[:, :, :, 0, :].reshape(num_samples, args.seqlen, num_heads * head_dim)
+            cpu_t_k = t_reshaped[:, :, :, 1, :].reshape(num_samples, args.seqlen, num_heads * head_dim)
+            cpu_t_v = t_reshaped[:, :, :, 2, :].reshape(num_samples, args.seqlen, num_heads * head_dim)
+
+            pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_batch_size], 
+                           't_q': cpu_t_q[i:i+args.calib_batch_size],
+                           't_k': cpu_t_k[i:i+args.calib_batch_size],
+                           't_v': cpu_t_v[i:i+args.calib_batch_size]} 
+                          for i in range(0, num_samples, args.calib_batch_size)]
+
+            pe = layer_kwargs[0].get('position_embeddings')
+            if pe is not None:
+                cos, sin = pe[0].to(DEVICE), pe[1].to(DEVICE)
+            else:
+                position_ids = layer_kwargs[0]['position_ids'].to(DEVICE)
+                dummy = torch.zeros(1, args.seqlen, num_heads * head_dim, device=DEVICE)
+                cos, sin = layer.self_attn.rotary_emb(dummy, position_ids)
+
+            def compute_qkv_states(q, k, v, cos, sin, num_h, num_kv_h, h_dim, bsz, seqlen):
+                q_states = q.view(bsz, seqlen, num_h, h_dim).transpose(1, 2)
+                k_states = k.view(bsz, seqlen, num_kv_h, h_dim).transpose(1, 2)
+                v_states = v.view(bsz, seqlen, num_kv_h, h_dim).transpose(1, 2)
+                q_states, k_states = apply_rotary_pos_emb(q_states, k_states, cos, sin)
+                if num_kv_h != num_h:
+                    k_states = k_states.repeat_interleave(num_h // num_kv_h, dim=1)
+                    v_states = v_states.repeat_interleave(num_h // num_kv_h, dim=1)
+                return q_states, k_states, v_states
+
+            epoch_pbar = tqdm(range(args.gradient_epochs), desc=f"Optimizing Split QKV ({name_qkv})", leave=False)
+            for epoch in epoch_pbar:
+                epoch_loss = 0
+                for b_idx in torch.randperm(len(pre_sliced)).tolist():
+                    b_data = pre_sliced[b_idx]
+                    batch_act = b_data['inp'].to(DEVICE, non_blocking=True)
+                    tgt_q = b_data['t_q'].to(DEVICE, non_blocking=True)
+                    tgt_k = b_data['t_k'].to(DEVICE, non_blocking=True)
+                    tgt_v = b_data['t_v'].to(DEVICE, non_blocking=True)
+                    
+                    optimizer.zero_grad(set_to_none=True)
+                    loss_accum = 0
+                    
+                    for micro_b in range(batch_act.size(0)):
+                        act_m = batch_act[micro_b:micro_b+1]
+                        tgt_q_m = tgt_q[micro_b:micro_b+1]
+                        tgt_k_m = tgt_k[micro_b:micro_b+1]
+                        tgt_v_m = tgt_v[micro_b:micro_b+1]
+                        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                            out_q = svd_q(act_m).float()
+                            out_k = svd_k(act_m).float()
+                            out_v = svd_v(act_m).float()
+                            tgt_q_f = tgt_q_m.float()
+                            tgt_k_f = tgt_k_m.float()
+                            tgt_v_f = tgt_v_m.float()
+                            
+                            with torch.no_grad():
+                                t_q_st, t_k_st, t_v_st = compute_qkv_states(tgt_q_f, tgt_k_f, tgt_v_f, cos, sin, num_heads, num_kv_heads, head_dim, 1, args.seqlen)
+                                target = F.scaled_dot_product_attention(t_q_st, t_k_st, t_v_st, is_causal=True)
+                                target_f32 = target.float()
+                                target_mags = torch.norm(target_f32, p=2, dim=-1)
+                                if args.loss_cos_type == 'weighted':
+                                    mag_weights = target_mags / (target_mags.mean() + 1e-8)
+                                else:
+                                    mag_weights = torch.ones_like(target_mags)
+                                target_scale = (target_f32 ** 2).mean() + 1e-8
+
+                            s_q_st, s_k_st, s_v_st = compute_qkv_states(out_q, out_k, out_v, cos, sin, num_heads, num_kv_heads, head_dim, 1, args.seqlen)
+                            student_attn_out = F.scaled_dot_product_attention(s_q_st, s_k_st, s_v_st, is_causal=True)
+                            micro_loss = loss_fn(student_attn_out.float(), target_f32, mag_weights, target_scale)
+                        
+                        (micro_loss / batch_act.size(0)).backward()
+                        loss_accum += micro_loss.item()
+                    
+                    torch.nn.utils.clip_grad_norm_(list(svd_q.parameters()) + list(svd_k.parameters()) + list(svd_v.parameters()), max_norm=5.0)
+                    optimizer.step()
+                    epoch_loss += loss_accum / batch_act.size(0)
+                
+                scheduler.step()
+                epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})
+            
+            svd_q.eval().bfloat16()
+            svd_k.eval().bfloat16()
+            svd_v.eval().bfloat16()
+            
+            svd_layer = SplitSVD_QKV(svd_q, svd_k, svd_v, num_heads, head_dim)
+            replace_module_by_name(layer, name_qkv, svd_layer)
+            
+            del svd_q, svd_k, svd_v, mod_qkv, cpu_inputs, cpu_t_qkv, cpu_t_q, cpu_t_k, cpu_t_v, pre_sliced, optimizer, loss_fn, scheduler
+            del W_qkv, t_reshaped
             gc.collect()
             torch.cuda.empty_cache()
 
