@@ -6,7 +6,8 @@ SEQLEN=2048
 RATIO=0.6
 CALIB_SAMPLES=256
 CALIB_DATASET="wikitext2"
-CALIB_BATCH_SIZE=8
+CALIB_BATCH_SIZE=1
+CALIB_EFF_BATCH_SIZE=8
 GRADIENT_EPOCHS=50
 BATCH_SIZE=1
 OUTPUT_DIR_BASE="results"
@@ -26,6 +27,7 @@ while [[ "$#" -gt 0 ]]; do
         --calib-samples) CALIB_SAMPLES="$2"; shift ;;
         --calib-dataset) CALIB_DATASET="$2"; shift ;;
         --calib-batch-size) CALIB_BATCH_SIZE="$2"; shift ;;
+        --calib-eff-batch-size) CALIB_EFF_BATCH_SIZE="$2"; shift ;;
         --gradient-epochs) GRADIENT_EPOCHS="$2"; shift ;;
         --batch-size) BATCH_SIZE="$2"; shift ;;
         --output-dir-base) OUTPUT_DIR_BASE="$2"; shift ;;
@@ -45,7 +47,8 @@ while [[ "$#" -gt 0 ]]; do
             echo "  --ratio <float>              Compression ratio for SVD (default: 0.6)"
             echo "  --calib-samples <int>        Number of calibration samples (default: 256)"
             echo "  --calib-dataset <name>       Calibration dataset (default: wikitext2)"
-            echo "  --calib-batch-size <int>     Calib batch size (default: 8)"
+            echo "  --calib-batch-size <int>     Calib batch size (micro-batch) (default: 1)"
+            echo "  --calib-eff-batch-size <int> Effective calib batch size (default: 8)"
             echo "  --gradient-epochs <int>      Gradient epochs (default: 50)"
             echo "  --batch-size <int>           Global data gathering batch size (default: 1)"
             echo "  --output-dir-base <path>     Output directory (default: results)"
@@ -70,7 +73,8 @@ echo "Sequence Length: $SEQLEN"
 echo "Ratio: $RATIO"
 echo "Calibration Samples: $CALIB_SAMPLES"
 echo "Calibration Dataset: $CALIB_DATASET"
-echo "Calibration Batch Size: $CALIB_BATCH_SIZE"
+echo "Calibration Batch Size (Micro): $CALIB_BATCH_SIZE"
+echo "Calibration Effective Batch Size: $CALIB_EFF_BATCH_SIZE"
 echo "Gradient Epochs: $GRADIENT_EPOCHS"
 echo "Batch Size: $BATCH_SIZE"
 echo "Output Directory: $OUTPUT_DIR_BASE"
@@ -89,7 +93,7 @@ echo "========================================"
 cd "$(dirname "$0")/.."
 
 MODEL_BASENAME=$(basename "$MODEL_NAME")
-LOG_FILE="${OUTPUT_DIR_BASE}/glrd_remapping_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_BATCH_SIZE}.log"
+LOG_FILE="${OUTPUT_DIR_BASE}/glrd_remapping_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}.log"
 
 echo "Logging output to: $LOG_FILE"
 
@@ -100,6 +104,7 @@ python GLRD_remapping.py \
     --calib-samples "$CALIB_SAMPLES" \
     --calib-dataset "$CALIB_DATASET" \
     --calib-batch-size "$CALIB_BATCH_SIZE" \
+    --calib-eff-batch-size "$CALIB_EFF_BATCH_SIZE" \
     --gradient-epochs "$GRADIENT_EPOCHS" \
     --batch-size "$BATCH_SIZE" \
     --output-dir-base "$OUTPUT_DIR_BASE" \

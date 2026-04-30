@@ -28,7 +28,8 @@ parser.add_argument('--seqlen', type=int, default=2048, help='Sequence length fo
 parser.add_argument('--ratio', type=float, default=0.6, help='Compression ratio target for SVD')
 parser.add_argument('--calib-samples', type=int, default=256, help='Number of calibration samples')
 parser.add_argument('--calib-dataset', type=str, default="wikitext2", help='Calibration dataset to use')
-parser.add_argument('--calib-batch-size', type=int, default=8, help='Batch size for calibration gradient descent')
+parser.add_argument('--calib-batch-size', type=int, default=1, help='Batch size for calibration gradient descent (micro-batch)')
+parser.add_argument('--calib-eff-batch-size', type=int, default=8, help='Effective batch size for calibration gradient accumulation')
 parser.add_argument('--gradient-epochs', type=int, default=50, help='Number of epochs for calibration')
 parser.add_argument('--batch-size', type=int, default=1, help='Batch size for global data gathering')
 parser.add_argument('--output-dir-base', type=str, default="results", help='Base directory to save results')
@@ -81,7 +82,7 @@ for p in model.parameters():
 og_num_params = sum(p.numel() for p in model.parameters())
 print(f"Number of parameters before compression: {og_num_params}")
 
-filename = f"glrd_remapping_{args.model_name.split('/')[-1]}_r{args.ratio}_g{args.gradient_epochs}_cb{args.calib_batch_size}"
+filename = f"glrd_remapping_{args.model_name.split('/')[-1]}_r{args.ratio}_g{args.gradient_epochs}_cb{args.calib_eff_batch_size}"
 save_path = f"{args.output_dir_base}/{filename}.pt"
 
 # Dynamically map activation function (Handles LLaMA's SwiGLU, ViT's GELU, OPT's ReLU seamlessly)
@@ -381,8 +382,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             del layer_activations, layer_targets
             
             num_samples = cpu_inputs.size(0)
-            pre_sliced_batches = [{'inp': cpu_inputs[i:i+args.calib_batch_size], 'tgt': cpu_targets[i:i+args.calib_batch_size]} 
-                                  for i in range(0, num_samples, args.calib_batch_size)]
+            pre_sliced_batches = [{'inp': cpu_inputs[i:i+args.calib_eff_batch_size], 'tgt': cpu_targets[i:i+args.calib_eff_batch_size]} 
+                                  for i in range(0, num_samples, args.calib_eff_batch_size)]
             
             epoch_pbar = tqdm(range(args.gradient_epochs), desc=f"Optimizing {relative_name}", leave=False)
             for epoch in epoch_pbar:
@@ -391,23 +392,33 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                     b_data = pre_sliced_batches[b_idx]
                     batch_act = b_data['inp'].to(DEVICE, non_blocking=True)
                     batch_tgt = b_data['tgt'].to(DEVICE, non_blocking=True)
+                    
                     optimizer.zero_grad(set_to_none=True) 
-                    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-                        output = activation(svd_layer(batch_act))
-                        with torch.no_grad():
-                            target = activation(batch_tgt)
-                            target_f32 = target.float()
-                            target_mags = torch.norm(target_f32, p=2, dim=-1)
-                            if args.loss_cos_type == 'weighted':
-                                mag_weights = target_mags / (target_mags.mean() + 1e-8)
-                            else:
-                                mag_weights = torch.ones_like(target_mags)
-                            target_scale = (target_f32 ** 2).mean() + 1e-8
-                        loss = loss_fn(output.float(), target_f32, mag_weights, target_scale)
-                    loss.backward()
+                    loss_accum = 0
+                    
+                    for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
+                        act_m = batch_act[micro_start:micro_start+args.calib_batch_size]
+                        tgt_m = batch_tgt[micro_start:micro_start+args.calib_batch_size]
+                        
+                        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                            output = activation(svd_layer(act_m))
+                            with torch.no_grad():
+                                target = activation(tgt_m)
+                                target_f32 = target.float()
+                                target_mags = torch.norm(target_f32, p=2, dim=-1)
+                                if args.loss_cos_type == 'weighted':
+                                    mag_weights = target_mags / (target_mags.mean() + 1e-8)
+                                else:
+                                    mag_weights = torch.ones_like(target_mags)
+                                target_scale = (target_f32 ** 2).mean() + 1e-8
+                            micro_loss = loss_fn(output.float(), target_f32, mag_weights, target_scale)
+                            
+                        (micro_loss * (act_m.size(0) / batch_act.size(0))).backward()
+                        loss_accum += micro_loss.item() * (act_m.size(0) / batch_act.size(0))
+                        
                     torch.nn.utils.clip_grad_norm_(svd_layer.parameters(), max_norm=5.0)
                     optimizer.step()
-                    epoch_loss += loss.item()
+                    epoch_loss += loss_accum
                 scheduler.step()
                 epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced_batches):.4f}"})
             
@@ -533,11 +544,11 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             del layer_activations, targets_q, targets_k, targets_v
             num_samples = cpu_inputs.size(0)
 
-            pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_batch_size], 
-                           't_q': cpu_t_q[i:i+args.calib_batch_size],
-                           't_k': cpu_t_k[i:i+args.calib_batch_size],
-                           't_v': cpu_t_v[i:i+args.calib_batch_size]} 
-                          for i in range(0, num_samples, args.calib_batch_size)]
+            pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_eff_batch_size], 
+                           't_q': cpu_t_q[i:i+args.calib_eff_batch_size],
+                           't_k': cpu_t_k[i:i+args.calib_eff_batch_size],
+                           't_v': cpu_t_v[i:i+args.calib_eff_batch_size]} 
+                          for i in range(0, num_samples, args.calib_eff_batch_size)]
 
             num_heads = model.config.num_attention_heads
             num_kv_heads = getattr(model.config, 'num_key_value_heads', num_heads)
@@ -582,11 +593,11 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                     optimizer.zero_grad(set_to_none=True)
                     loss_accum = 0
                     
-                    for micro_b in range(batch_act.size(0)):
-                        act_m = batch_act[micro_b:micro_b+1]
-                        tgt_q_m = tgt_q[micro_b:micro_b+1]
-                        tgt_k_m = tgt_k[micro_b:micro_b+1]
-                        tgt_v_m = tgt_v[micro_b:micro_b+1]
+                    for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
+                        act_m = batch_act[micro_start:micro_start+args.calib_batch_size]
+                        tgt_q_m = tgt_q[micro_start:micro_start+args.calib_batch_size]
+                        tgt_k_m = tgt_k[micro_start:micro_start+args.calib_batch_size]
+                        tgt_v_m = tgt_v[micro_start:micro_start+args.calib_batch_size]
                         with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
                             out_q = svd_q(act_m).float()
                             out_k = svd_k(act_m).float()
@@ -597,9 +608,9 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                             
                             
                             with torch.no_grad():
-                                teacher_logits = compute_logits(tgt_q_f, tgt_k_f, cos, sin, num_heads, num_kv_heads, head_dim, 1, args.seqlen)
+                                teacher_logits = compute_logits(tgt_q_f, tgt_k_f, cos, sin, num_heads, num_kv_heads, head_dim, act_m.size(0), args.seqlen)
                                 teacher_probs = F.softmax(teacher_logits, dim=-1)
-                                tgt_v_states = tgt_v_f.view(1, args.seqlen, num_kv_heads, head_dim).transpose(1, 2)
+                                tgt_v_states = tgt_v_f.view(act_m.size(0), args.seqlen, num_kv_heads, head_dim).transpose(1, 2)
                                 if num_kv_heads != num_heads:
                                     tgt_v_states = tgt_v_states.repeat_interleave(num_heads // num_kv_heads, dim=1)
 
@@ -613,10 +624,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                                     mag_weights = torch.ones_like(target_mags)
                                 target_scale = (target_f32 ** 2).mean() + 1e-8
 
-                            student_logits = compute_logits(out_q, out_k, cos, sin, num_heads, num_kv_heads, head_dim, 1, args.seqlen)    
+                            student_logits = compute_logits(out_q, out_k, cos, sin, num_heads, num_kv_heads, head_dim, act_m.size(0), args.seqlen)    
                             student_probs = F.softmax(student_logits, dim=-1)
                             # process V
-                            out_v_states = out_v.view(1, args.seqlen, num_kv_heads, head_dim).transpose(1, 2)
+                            out_v_states = out_v.view(act_m.size(0), args.seqlen, num_kv_heads, head_dim).transpose(1, 2)
                             
                             if num_kv_heads != num_heads:
                                 out_v_states = out_v_states.repeat_interleave(num_heads // num_kv_heads, dim=1)
@@ -626,12 +637,12 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
 
                             micro_loss = loss_fn(student_attn_out.float(), target_f32, mag_weights, target_scale) + criterion(F.log_softmax(student_logits, dim=-1), F.log_softmax(teacher_logits, dim=-1))
                         
-                        (micro_loss / batch_act.size(0)).backward()
-                        loss_accum += micro_loss.item()
+                        (micro_loss * (act_m.size(0) / batch_act.size(0))).backward()
+                        loss_accum += micro_loss.item() * (act_m.size(0) / batch_act.size(0))
                     
                     torch.nn.utils.clip_grad_norm_(list(svd_q.parameters()) + list(svd_k.parameters()) + list(svd_v.parameters()), max_norm=5.0)
                     optimizer.step()
-                    epoch_loss += loss_accum / batch_act.size(0)
+                    epoch_loss += loss_accum
                 
                 scheduler.step()
                 epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})
@@ -736,10 +747,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
             del layer_activations, targets_gate, targets_up
             
             num_samples = cpu_inputs.size(0)
-            pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_batch_size], 
-                           't_g': cpu_t_gate[i:i+args.calib_batch_size],
-                           't_u': cpu_t_up[i:i+args.calib_batch_size]} 
-                          for i in range(0, num_samples, args.calib_batch_size)]
+            pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_eff_batch_size], 
+                           't_g': cpu_t_gate[i:i+args.calib_eff_batch_size],
+                           't_u': cpu_t_up[i:i+args.calib_eff_batch_size]} 
+                          for i in range(0, num_samples, args.calib_eff_batch_size)]
                           
             epoch_pbar = tqdm(range(args.gradient_epochs), desc=f"Optimizing Joint SwiGLU ({name_gate} & {name_up})", leave=False)
             for epoch in epoch_pbar:
@@ -751,25 +762,34 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                     tgt_u = b_data['t_u'].to(DEVICE, non_blocking=True)
                     
                     optimizer.zero_grad(set_to_none=True)
-                    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-                        out_g = svd_gate(batch_act)
-                        out_u = svd_up(batch_act)
-                        # SwiGLU activation applied to joint element-wise product
-                        output = activation_fn(out_g) * out_u
-                        
-                        with torch.no_grad():
-                            target = activation_fn(tgt_g) * tgt_u
-                            target_f32 = target.float()
-                            target_mags = torch.norm(target_f32, p=2, dim=-1)
-                            mag_weights = target_mags / (target_mags.mean() + 1e-8)
-                            target_scale = (target_f32 ** 2).mean() + 1e-8
-                        
-                        loss = loss_fn(output.float(), target_f32, mag_weights, target_scale)
+                    loss_accum = 0
                     
-                    loss.backward()
+                    for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
+                        act_m = batch_act[micro_start:micro_start+args.calib_batch_size]
+                        tgt_g_m = tgt_g[micro_start:micro_start+args.calib_batch_size]
+                        tgt_u_m = tgt_u[micro_start:micro_start+args.calib_batch_size]
+                        
+                        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                            out_g = svd_gate(act_m)
+                            out_u = svd_up(act_m)
+                            # SwiGLU activation applied to joint element-wise product
+                            output = activation_fn(out_g) * out_u
+                            
+                            with torch.no_grad():
+                                target = activation_fn(tgt_g_m) * tgt_u_m
+                                target_f32 = target.float()
+                                target_mags = torch.norm(target_f32, p=2, dim=-1)
+                                mag_weights = target_mags / (target_mags.mean() + 1e-8)
+                                target_scale = (target_f32 ** 2).mean() + 1e-8
+                            
+                            micro_loss = loss_fn(output.float(), target_f32, mag_weights, target_scale)
+                        
+                        (micro_loss * (act_m.size(0) / batch_act.size(0))).backward()
+                        loss_accum += micro_loss.item() * (act_m.size(0) / batch_act.size(0))
+                    
                     torch.nn.utils.clip_grad_norm_(list(svd_gate.parameters()) + list(svd_up.parameters()), max_norm=5.0)
                     optimizer.step()
-                    epoch_loss += loss.item()
+                    epoch_loss += loss_accum
                 
                 scheduler.step()
                 epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})

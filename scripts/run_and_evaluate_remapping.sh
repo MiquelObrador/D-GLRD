@@ -6,7 +6,8 @@ SEQLEN=2048
 RATIO=0.6
 CALIB_SAMPLES=256
 CALIB_DATASET="wikitext2"
-CALIB_BATCH_SIZE=8
+CALIB_BATCH_SIZE=1
+CALIB_EFF_BATCH_SIZE=8
 GRADIENT_EPOCHS=50
 BATCH_SIZE=1
 OUTPUT_DIR_BASE="results"
@@ -27,6 +28,7 @@ while [[ "$#" -gt 0 ]]; do
         --calib-samples) CALIB_SAMPLES="$2"; shift ;;
         --calib-dataset) CALIB_DATASET="$2"; shift ;;
         --calib-batch-size) CALIB_BATCH_SIZE="$2"; shift ;;
+        --calib-eff-batch-size) CALIB_EFF_BATCH_SIZE="$2"; shift ;;
         --gradient-epochs) GRADIENT_EPOCHS="$2"; shift ;;
         --batch-size) BATCH_SIZE="$2"; shift ;;
         --output-dir-base) OUTPUT_DIR_BASE="$2"; shift ;;
@@ -63,6 +65,7 @@ bash scripts/run_glrd_remapping.sh \
     --calib-samples "$CALIB_SAMPLES" \
     --calib-dataset "$CALIB_DATASET" \
     --calib-batch-size "$CALIB_BATCH_SIZE" \
+    --calib-eff-batch-size "$CALIB_EFF_BATCH_SIZE" \
     --gradient-epochs "$GRADIENT_EPOCHS" \
     --batch-size "$BATCH_SIZE" \
     --output-dir-base "$OUTPUT_DIR_BASE" \
@@ -76,7 +79,7 @@ bash scripts/run_glrd_remapping.sh \
 
 # Determine the name of the generated model file using the exact logic from GLRD.py
 MODEL_BASENAME=$(basename "$MODEL_NAME")
-GENERATED_MODEL_PATH="${OUTPUT_DIR_BASE}/glrd_remapping_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_BATCH_SIZE}.pt"
+GENERATED_MODEL_PATH="${OUTPUT_DIR_BASE}/glrd_remapping_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}.pt"
 
 echo ""
 echo "========================================"
