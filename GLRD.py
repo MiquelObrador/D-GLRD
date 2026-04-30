@@ -20,6 +20,8 @@ import argparse
 import gc
 import time
 import copy
+import ctypes
+import resource
 
 # --- Argument Parsing ---
 parser = argparse.ArgumentParser(description="Compress a Hugging Face model using Efficient GLRD.")
@@ -435,7 +437,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             replace_module_by_name(layer, relative_name, svd_layer)
             
             del svd_layer, module, W, U, S, VT, cpu_inputs, cpu_targets, pre_sliced_batches, imp_weights, optimizer, loss_fn, scheduler
+            if 'teacher_module' in locals(): del teacher_module
             gc.collect()
+            try: ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except: pass
             torch.cuda.empty_cache()
 
         elif len(group) == 3 and "q_proj" in group[0] and "k_proj" in group[1] and "v_proj" in group[2]:
@@ -651,6 +656,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             del svd_q, svd_k, svd_v, mod_q, mod_k, mod_v, cpu_inputs, cpu_t_q, cpu_t_k, cpu_t_v, pre_sliced, optimizer, loss_fn, scheduler
             del teacher_q, teacher_k, teacher_v, target, target_f32, target_mags, mag_weights, target_scale
             gc.collect()
+            try: ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except: pass
             torch.cuda.empty_cache()
 
         elif len(group) == 1 and "query_key_value" in group[0]:
@@ -806,7 +813,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             
             del svd_q, svd_k, svd_v, module, split_qkv_module, W, W_reshaped, W_q, W_k, W_v, cpu_inputs, cpu_targets, pre_sliced, optimizer, scheduler, reshaped_targets, tgt_q, tgt_k, tgt_v
             del loss_fn_qk, loss_fn_v
+            if 'teacher_module' in locals(): del teacher_module
             gc.collect()
+            try: ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except: pass
             torch.cuda.empty_cache()
 
         elif len(group) == 2 and group[1] == "SPLIT_QKV":
@@ -995,7 +1005,18 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             
             del svd_q, svd_k, svd_v, mod_qkv, cpu_inputs, cpu_t_qkv, cpu_t_q, cpu_t_k, cpu_t_v, pre_sliced, optimizer, loss_fn, scheduler
             del W_qkv, t_reshaped
+            if 'teacher_qkv' in locals(): del teacher_qkv
+            if 'target' in locals(): del target
+            if 'target_f32' in locals(): del target_f32
+            if 'target_mags' in locals(): del target_mags
+            if 'mag_weights' in locals(): del mag_weights
+            if 'target_scale' in locals(): del target_scale
+            if 'out_q' in locals(): del out_q
+            if 'out_k' in locals(): del out_k
+            if 'out_v' in locals(): del out_v
             gc.collect()
+            try: ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except: pass
             torch.cuda.empty_cache()
 
         else:
@@ -1130,7 +1151,19 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             replace_module_by_name(layer, name_up, svd_up)
             
             del svd_gate, svd_up, mod_gate, mod_up, cpu_inputs, cpu_t_gate, cpu_t_up, pre_sliced, optimizer, loss_fn, scheduler
+            if 'teacher_gate' in locals(): del teacher_gate
+            if 'teacher_up' in locals(): del teacher_up
+            if 'target' in locals(): del target
+            if 'target_f32' in locals(): del target_f32
+            if 'target_mags' in locals(): del target_mags
+            if 'mag_weights' in locals(): del mag_weights
+            if 'target_scale' in locals(): del target_scale
+            if 'out_g' in locals(): del out_g
+            if 'out_u' in locals(): del out_u
+            if 'output' in locals(): del output
             gc.collect()
+            try: ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except: pass
             torch.cuda.empty_cache()
 
     clean_hidden_states = next_clean_states
@@ -1139,6 +1172,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
     del teacher_layer
     layer.to('cpu')
     gc.collect()
+    try: ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except: pass
     torch.cuda.empty_cache()
 
 del clean_hidden_states, layer_kwargs, layer_args
@@ -1167,6 +1202,9 @@ if torch.cuda.is_available():
     
     print(f"Peak VRAM Allocated  : {peak_vram_allocated:.2f} GB")
     print(f"Peak VRAM Reserved   : {peak_vram_reserved:.2f} GB")
+
+peak_cpu_ram = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 ** 2)
+print(f"Peak CPU RAM         : {peak_cpu_ram:.2f} GB")
 print("="*40 + "\n")
 
 final_params = sum(p.numel() for p in model.parameters())
