@@ -139,8 +139,9 @@ def add_rope_to_kwargs(layer, kwargs, device, seqlen):
         kwargs['position_embeddings'] = (cos, sin)
     return kwargs
 
-# --- FIX: Keep model on DEVICE for the quick catch phase ---
-model.eval().to(DEVICE)
+
+# 1. Keep the model entirely on the CPU
+model.eval().to('cpu')
 
 transformer_layers, layer_prefix = get_transformer_layers(model)
 
@@ -148,11 +149,11 @@ transformer_layers, layer_prefix = get_transformer_layers(model)
 original_layer_0 = transformer_layers[0]
 transformer_layers[0] = Catcher(original_layer_0, clean_hidden_states, layer_kwargs, layer_args)
 
-# Push data through to catch the inputs
-with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-    for batch in tqdm(calib_data, desc="Catching architecture inputs"):
-        input_ids = batch['input_ids'].to(DEVICE)
-        attention_mask = batch['attention_mask'].to(DEVICE)
+# 2. Push data through to catch the inputs ON THE CPU
+with torch.no_grad():
+    for batch in tqdm(calib_data, desc="Catching architecture inputs (CPU)"):
+        input_ids = batch['input_ids'].to('cpu')
+        attention_mask = batch['attention_mask'].to('cpu')
         try:
             # We must use the base model to trigger kwargs generation
             model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
@@ -161,7 +162,7 @@ with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
         
         del input_ids, attention_mask
 
-# --- FIX: Restore the model architecture and free VRAM ---
+# Restore the model architecture
 transformer_layers[0] = original_layer_0
 model.to('cpu')
 torch.cuda.empty_cache()
@@ -215,10 +216,9 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
         if isinstance(module, nn.Linear):
             linear_names_in_layer.append(f"{layer_name}.{sub_name}")
 
-    layer.to(DEVICE).eval()
-
-    # FIX: Create a pristine teacher copy to prevent target corruption.
+    # Copy while still on CPU, then move both to GPU
     teacher_layer = copy.deepcopy(layer).to(DEVICE).eval()
+    layer.to(DEVICE).eval()
     
     # Find all linear layers strictly relative to this layer (e.g., "self_attn.q_proj")
     linear_sub_names = [name for name, module in layer.named_modules() if isinstance(module, nn.Linear)]

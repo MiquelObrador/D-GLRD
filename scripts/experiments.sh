@@ -2,13 +2,13 @@
 
 # Define the experiment details
 EXP_TYPE="final_results"
-EXP_NAME="llama7b" # Choose a name for this specific experiment run
+EXP_NAME="llama-13b" # Choose a name for this specific experiment run
 
 # Define the model to evaluate
-MODEL="huggyllama/llama-7b"  # Change this to the desired model, e.g., "hiyouga/llama2-7b-4bit" or "hiyouga/llama2-7b-8bit"
+MODEL="huggyllama/llama-13b"
 
 # Define the compression ratios to experiment with
-RATIOS=(0.4 0.6 0.8)
+RATIOS=(0.6 0.8)
 
 # Go to the root directory
 cd "$(dirname "$0")/.."
