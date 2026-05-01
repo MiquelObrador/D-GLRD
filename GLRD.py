@@ -34,6 +34,7 @@ parser.add_argument('--calib-batch-size', type=int, default=1, help='Batch size 
 parser.add_argument('--calib-eff-batch-size', type=int, default=8, help='Effective batch size for calibration gradient accumulation')
 parser.add_argument('--gradient-epochs', type=int, default=50, help='Number of epochs for calibration')
 parser.add_argument('--batch-size', type=int, default=1, help='Batch size for global data gathering')
+parser.add_argument('--mlp-chunk-seqlen', type=int, default=2048, help='Sequence chunk size for MLP/pointwise calibration. Tokens are independent in MLPs, so we can use a smaller seqlen to save VRAM. Set to 0 to disable chunking (use full seqlen).')
 parser.add_argument('--output-dir-base', type=str, default="results", help='Base directory to save results')
 parser.add_argument('--seed', type=int, default=42, help='Random seed for reproducibility')
 parser.add_argument('--act-func', type=str, choices=['aware', 'unaware'], default='aware', help='Whether to apply activation function before computing local loss (aware) or not (unaware)')
@@ -102,11 +103,25 @@ activation_fn = ACT2FN[act_type] if (act_type and act_type in ACT2FN) else nn.Id
 # Use activation in calibration for MLP layers if --act-func is aware
 use_post_act_calibration = (args.act_func == 'aware')
 
+# Resolve MLP chunk seqlen: 0 means use full seqlen (no chunking)
+mlp_chunk_seqlen = args.mlp_chunk_seqlen if args.mlp_chunk_seqlen > 0 else args.seqlen
+
+def rechunk_seqlen(tensor, chunk_size):
+    """Reshape (N, seqlen, D) → (N * seqlen/chunk, chunk, D).
+    Since MLP tokens are independent, this is mathematically equivalent
+    but uses chunk_size VRAM instead of seqlen VRAM per sample."""
+    N, S, D = tensor.shape
+    if chunk_size >= S:
+        return tensor
+    assert S % chunk_size == 0, f"seqlen {S} must be divisible by mlp_chunk_seqlen {chunk_size}"
+    return tensor.reshape(N * (S // chunk_size), chunk_size, D)
+
 print(
     f"Activation: '{act_type}'  |  "
     f"act-func: {args.act_func}  |  "
     f"post-act calibration={'enabled' if use_post_act_calibration else 'disabled'}  |  "
-    f"joint-qkv: {args.joint_qkv}"
+    f"joint-qkv: {args.joint_qkv}  |  "
+    f"mlp-chunk-seqlen: {mlp_chunk_seqlen}"
 )
 
 print("Loading calibration data...")
@@ -388,6 +403,9 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             loss_fn = FastHybridLoss(alpha=current_alpha, weights=current_mse_weights).to(DEVICE)
             
             # cpu_inputs and cpu_targets are already tensors
+            # Rechunk along sequence dim for MLP/pointwise layers (tokens are independent)
+            cpu_inputs = rechunk_seqlen(cpu_inputs, mlp_chunk_seqlen)
+            cpu_targets = rechunk_seqlen(cpu_targets, mlp_chunk_seqlen)
             
             num_samples = cpu_inputs.size(0)
             pre_sliced_batches = [{'inp': cpu_inputs[i:i+args.calib_eff_batch_size], 'tgt': cpu_targets[i:i+args.calib_eff_batch_size]} 
@@ -1190,6 +1208,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             optimizer = torch.optim.AdamW(list(svd_gate.parameters()) + list(svd_up.parameters()), lr=5e-4, weight_decay=0.0, fused=True)
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
             loss_fn = FastHybridLoss(alpha=args.default_alpha, weights=None).to(DEVICE)
+            
+            # Rechunk along sequence dim for SwiGLU (tokens are independent in MLPs)
+            cpu_inputs = rechunk_seqlen(cpu_inputs, mlp_chunk_seqlen)
+            cpu_t_fused = rechunk_seqlen(cpu_t_fused, mlp_chunk_seqlen)
             
             num_samples = cpu_inputs.size(0)
             pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_eff_batch_size], 
