@@ -92,53 +92,39 @@ def get_calib_train_data(name, tokenizer, nsamples, seqlen=2048, seed=3, batch_s
         torch.utils.data.DataLoader: A DataLoader containing the calibration data as dictionaries.
     """
     random.seed(seed)
-    
-    cache_dir = "cache"
-    if not os.path.exists(cache_dir):
-        os.makedirs(cache_dir)
-        
-    vocab_size = getattr(tokenizer, 'vocab_size', 0)
-    cache_file = os.path.join(cache_dir, f"{name}_{nsamples}_{seqlen}_{seed}_{vocab_size}_dict.pt")
 
-    if os.path.exists(cache_file):
-        print(f"Loading cached dataset from {cache_file}")
-        data_dict = torch.load(cache_file)
+    if name == "c4":
+        traindata = load_dataset("json", data_files="utils/c4-train.json")['train']
+        text_data = "\n\n".join(traindata["text"])
+    elif name == "ptb":
+        traindata = load_dataset('ptb_text_only', 'penn_treebank', split='train', cache_dir=dataset_cache_dir)
+        text_data = "\n\n".join(traindata["sentence"])
+    elif name == "wikitext2":
+        traindata = load_dataset("wikitext", "wikitext-2-raw-v1", split="train", cache_dir=dataset_cache_dir)
+        text_data = "\n\n".join(traindata["text"])
     else:
-        print("Generating and caching dataset...")
-        if name == "c4":
-            traindata = load_dataset("json", data_files="utils/c4-train.json")['train']
-            text_data = "\n\n".join(traindata["text"])
-        elif name == "ptb":
-            traindata = load_dataset('ptb_text_only', 'penn_treebank', split='train', cache_dir=dataset_cache_dir)
-            text_data = "\n\n".join(traindata["sentence"])
-        elif name == "wikitext2":
-            traindata = load_dataset("wikitext", "wikitext-2-raw-v1", split="train", cache_dir=dataset_cache_dir)
-            text_data = "\n\n".join(traindata["text"])
-        else:
-            raise NotImplementedError
+        raise NotImplementedError
 
-        all_input_ids = []
-        all_attention_masks = []
-        
-        for _ in range(nsamples):
-            while True:
-                i = random.randint(0, len(text_data) - seqlen * 10 - 1)
-                j = i + seqlen * 10
-                encoded_text = tokenizer(text_data[i:j], return_tensors="pt")
-                
-                if encoded_text.input_ids.shape[1] >= seqlen:
-                    inp = encoded_text.input_ids[:, :seqlen]
-                    attention_mask = torch.ones_like(inp)
-                    all_input_ids.append(inp)
-                    all_attention_masks.append(attention_mask)
-                    break
-        
-        data_dict = {
-            'input_ids': torch.cat(all_input_ids, dim=0),
-            'attention_mask': torch.cat(all_attention_masks, dim=0)
-        }
-        
-        torch.save(data_dict, cache_file)
+    all_input_ids = []
+    all_attention_masks = []
+    
+    for _ in range(nsamples):
+        while True:
+            i = random.randint(0, len(text_data) - seqlen * 10 - 1)
+            j = i + seqlen * 10
+            encoded_text = tokenizer(text_data[i:j], return_tensors="pt")
+            
+            if encoded_text.input_ids.shape[1] >= seqlen:
+                inp = encoded_text.input_ids[:, :seqlen]
+                attention_mask = torch.ones_like(inp)
+                all_input_ids.append(inp)
+                all_attention_masks.append(attention_mask)
+                break
+    
+    data_dict = {
+        'input_ids': torch.cat(all_input_ids, dim=0),
+        'attention_mask': torch.cat(all_attention_masks, dim=0)
+    }
 
     dataset = CustomDictDataset(data_dict)
     return DataLoader(dataset, batch_size=batch_size, shuffle=False)
