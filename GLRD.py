@@ -227,20 +227,6 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
     linear_sub_names = [name for name, module in layer.named_modules() if isinstance(module, nn.Linear)]
 
     # ---------------------------------------------------------
-    # PRE-STEP: Compute pristine inputs for the NEXT layer
-    # We do this BEFORE altering any layers in the current layer!
-    # ---------------------------------------------------------
-    next_clean_states = []
-    with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-        for i in range(len(clean_hidden_states)):
-            batch_hidden = clean_hidden_states[i].to(DEVICE)
-            current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
-            current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
-            current_args = move_args_to_device(layer_args[i], DEVICE)
-            layer_out = layer(batch_hidden, *current_args, **current_kwargs)[0] 
-            next_clean_states.append(layer_out.cpu().bfloat16())
-
-    # ---------------------------------------------------------
     # ON-THE-FLY CALIBRATION LOOP (No Disk I/O)
     # ---------------------------------------------------------
     # Group layers for potential joint calibration (SwiGLU)
@@ -1049,12 +1035,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             
             num_samples = len(clean_hidden_states)
             cpu_inputs = torch.empty((num_samples, args.seqlen, mod_gate.in_features), dtype=torch.bfloat16)
-            cpu_t_gate = torch.empty((num_samples, args.seqlen, mod_gate.out_features), dtype=torch.bfloat16)
-            cpu_t_up = torch.empty((num_samples, args.seqlen, mod_up.out_features), dtype=torch.bfloat16)
             
             hook_state_in = {"idx": 0}
-            hook_state_gate = {"idx": 0}
-            hook_state_up = {"idx": 0}
             
             def get_input_hook():
                 def hook(mod, inp, out):
@@ -1063,15 +1045,6 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                         inp_tensor = inp_tensor.reshape(1, args.seqlen, -1)
                     cpu_inputs[hook_state_in["idx"]] = inp_tensor.cpu().bfloat16()[0]
                     hook_state_in["idx"] += 1
-                return hook
-
-            def get_output_hook(target_tensor, state_dict):
-                def hook(mod, inp, out):
-                    out_tensor = out.detach()
-                    if out_tensor.dim() == 2: 
-                        out_tensor = out_tensor.reshape(1, args.seqlen, -1)
-                    target_tensor[state_dict["idx"]] = out_tensor.cpu().bfloat16()[0]
-                    state_dict["idx"] += 1
                 return hook
 
             # Get inputs
@@ -1088,8 +1061,26 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             # Get Teacher Targets
             teacher_gate = teacher_layer.get_submodule(name_gate)
             teacher_up = teacher_layer.get_submodule(name_up)
-            h_gate = teacher_gate.register_forward_hook(get_output_hook(cpu_t_gate, hook_state_gate))
-            h_up = teacher_up.register_forward_hook(get_output_hook(cpu_t_up, hook_state_up))
+            
+            cpu_t_fused = torch.empty((num_samples, args.seqlen, mod_gate.out_features), dtype=torch.bfloat16)
+            
+            hook_state_fused = {"g": None, "u": None}
+            def get_teacher_gate_hook():
+                def hook(mod, inp, out):
+                    out_tensor = out.detach()
+                    if out_tensor.dim() == 2: out_tensor = out_tensor.reshape(1, args.seqlen, -1)
+                    hook_state_fused["g"] = out_tensor
+                return hook
+
+            def get_teacher_up_hook():
+                def hook(mod, inp, out):
+                    out_tensor = out.detach()
+                    if out_tensor.dim() == 2: out_tensor = out_tensor.reshape(1, args.seqlen, -1)
+                    hook_state_fused["u"] = out_tensor
+                return hook
+
+            h_gate = teacher_gate.register_forward_hook(get_teacher_gate_hook())
+            h_up = teacher_up.register_forward_hook(get_teacher_up_hook())
             with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
                 for i in range(len(clean_hidden_states)):
                     batch_hidden = clean_hidden_states[i].to(DEVICE)
@@ -1097,6 +1088,15 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                     current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
                     current_args = move_args_to_device(layer_args[i], DEVICE)
                     _ = teacher_layer(batch_hidden, *current_args, **current_kwargs) 
+                    
+                    tgt_g = hook_state_fused["g"]
+                    tgt_u = hook_state_fused["u"]
+                    
+                    fused = activation_fn(tgt_g) * tgt_u
+                    cpu_t_fused[i] = fused.cpu().bfloat16()[0]
+                    
+                    hook_state_fused["g"] = None
+                    hook_state_fused["u"] = None
             h_gate.remove()
             h_up.remove()
 
@@ -1128,10 +1128,9 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             loss_fn = FastHybridLoss(alpha=args.default_alpha, weights=None).to(DEVICE)
             
             num_samples = cpu_inputs.size(0)
-            pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_eff_batch_size], 
-                           't_g': cpu_t_gate[i:i+args.calib_eff_batch_size],
-                           't_u': cpu_t_up[i:i+args.calib_eff_batch_size]} 
-                          for i in range(0, num_samples, args.calib_eff_batch_size)]
+            pre_sliced = [{'inp': cpu_inputs[i:i+args.calib_batch_size], 
+                           't_fused': cpu_t_fused[i:i+args.calib_batch_size]} 
+                          for i in range(0, num_samples, args.calib_batch_size)]
                           
             epoch_pbar = tqdm(range(args.gradient_epochs), desc=f"Optimizing Joint SwiGLU ({name_gate} & {name_up})", leave=False)
             for epoch in epoch_pbar:
@@ -1139,16 +1138,14 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 for b_idx in torch.randperm(len(pre_sliced)).tolist():
                     b_data = pre_sliced[b_idx]
                     batch_act = b_data['inp'].to(DEVICE, non_blocking=True)
-                    tgt_g = b_data['t_g'].to(DEVICE, non_blocking=True)
-                    tgt_u = b_data['t_u'].to(DEVICE, non_blocking=True)
+                    tgt_fused = b_data['t_fused'].to(DEVICE, non_blocking=True)
                     
                     optimizer.zero_grad(set_to_none=True)
                     loss_accum = 0
                     
                     for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
                         act_m = batch_act[micro_start:micro_start+args.calib_batch_size]
-                        tgt_g_m = tgt_g[micro_start:micro_start+args.calib_batch_size]
-                        tgt_u_m = tgt_u[micro_start:micro_start+args.calib_batch_size]
+                        tgt_fused_m = tgt_fused[micro_start:micro_start+args.calib_batch_size]
                         
                         with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
                             out_g = svd_gate(act_m)
@@ -1157,8 +1154,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                             output = activation_fn(out_g) * out_u
                             
                             with torch.no_grad():
-                                target = activation_fn(tgt_g_m) * tgt_u_m
-                                target_f32 = target.float()
+                                target_f32 = tgt_fused_m.float()
                                 target_mags = torch.norm(target_f32, p=2, dim=-1)
                                 mag_weights = target_mags / (target_mags.mean() + 1e-8)
                                 target_scale = (target_f32 ** 2).mean() + 1e-8
@@ -1180,10 +1176,9 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             replace_module_by_name(layer, name_gate, svd_gate)
             replace_module_by_name(layer, name_up, svd_up)
             
-            del svd_gate, svd_up, mod_gate, mod_up, cpu_inputs, cpu_t_gate, cpu_t_up, pre_sliced, optimizer, loss_fn, scheduler
+            del svd_gate, svd_up, mod_gate, mod_up, cpu_inputs, cpu_t_fused, pre_sliced, optimizer, loss_fn, scheduler
             if 'teacher_gate' in locals(): del teacher_gate
             if 'teacher_up' in locals(): del teacher_up
-            if 'target' in locals(): del target
             if 'target_f32' in locals(): del target_f32
             if 'target_mags' in locals(): del target_mags
             if 'mag_weights' in locals(): del mag_weights
@@ -1195,6 +1190,20 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             try: ctypes.CDLL("libc.so.6").malloc_trim(0)
             except: pass
             torch.cuda.empty_cache()
+
+    # ---------------------------------------------------------
+    # POST-STEP: Compute pristine inputs for the NEXT layer
+    # We do this using teacher_layer since layer has been altered
+    # ---------------------------------------------------------
+    next_clean_states = []
+    with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+        for i in range(len(clean_hidden_states)):
+            batch_hidden = clean_hidden_states[i].to(DEVICE)
+            current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+            current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
+            current_args = move_args_to_device(layer_args[i], DEVICE)
+            layer_out = teacher_layer(batch_hidden, *current_args, **current_kwargs)[0] 
+            next_clean_states.append(layer_out.cpu().bfloat16())
 
     clean_hidden_states = next_clean_states
     
