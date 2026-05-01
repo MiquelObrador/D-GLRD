@@ -396,6 +396,22 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                     optimizer.zero_grad(set_to_none=True) 
                     loss_accum = 0
                     
+                    global_target_scale = 0.0
+                    global_mags_sum = 0.0
+                    total_elements = 0
+                    total_tokens = 0
+                    with torch.no_grad():
+                        for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
+                            tgt_m = batch_tgt[micro_start:micro_start+args.calib_batch_size]
+                            target_f32 = activation(tgt_m).float()
+                            global_target_scale += (target_f32 ** 2).sum().item()
+                            total_elements += target_f32.numel()
+                            target_mags = torch.norm(target_f32, p=2, dim=-1)
+                            global_mags_sum += target_mags.sum().item()
+                            total_tokens += target_mags.numel()
+                    global_target_scale = (global_target_scale / total_elements) + 1e-8
+                    global_mags_mean = (global_mags_sum / total_tokens) + 1e-8
+                    
                     for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
                         act_m = batch_act[micro_start:micro_start+args.calib_batch_size]
                         tgt_m = batch_tgt[micro_start:micro_start+args.calib_batch_size]
@@ -407,11 +423,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                                 target_f32 = target.float()
                                 target_mags = torch.norm(target_f32, p=2, dim=-1)
                                 if args.loss_cos_type == 'weighted':
-                                    mag_weights = target_mags / (target_mags.mean() + 1e-8)
+                                    mag_weights = target_mags / global_mags_mean
                                 else:
                                     mag_weights = torch.ones_like(target_mags)
-                                target_scale = (target_f32 ** 2).mean() + 1e-8
-                            micro_loss = loss_fn(output.float(), target_f32, mag_weights, target_scale)
+                            micro_loss = loss_fn(output.float(), target_f32, mag_weights, global_target_scale)
                             
                         (micro_loss * (act_m.size(0) / batch_act.size(0))).backward()
                         loss_accum += micro_loss.item() * (act_m.size(0) / batch_act.size(0))
@@ -593,6 +608,31 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                     optimizer.zero_grad(set_to_none=True)
                     loss_accum = 0
                     
+                    global_target_scale = 0.0
+                    global_mags_sum = 0.0
+                    total_elements = 0
+                    total_tokens = 0
+                    with torch.no_grad():
+                        for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
+                            tgt_q_m = tgt_q[micro_start:micro_start+args.calib_batch_size].float()
+                            tgt_k_m = tgt_k[micro_start:micro_start+args.calib_batch_size].float()
+                            tgt_v_m = tgt_v[micro_start:micro_start+args.calib_batch_size].float()
+                            teacher_logits = compute_logits(tgt_q_m, tgt_k_m, cos, sin, num_heads, num_kv_heads, head_dim, tgt_q_m.size(0), args.seqlen)
+                            teacher_probs = F.softmax(teacher_logits, dim=-1)
+                            tgt_v_states = tgt_v_m.view(tgt_q_m.size(0), args.seqlen, num_kv_heads, head_dim).transpose(1, 2)
+                            if num_kv_heads != num_heads:
+                                tgt_v_states = tgt_v_states.repeat_interleave(num_heads // num_kv_heads, dim=1)
+                            target_m = torch.matmul(teacher_probs, tgt_v_states)
+                            target_f32 = target_m.float()
+                            
+                            global_target_scale += (target_f32 ** 2).sum().item()
+                            total_elements += target_f32.numel()
+                            target_mags = torch.norm(target_f32, p=2, dim=-1)
+                            global_mags_sum += target_mags.sum().item()
+                            total_tokens += target_mags.numel()
+                    global_target_scale = (global_target_scale / total_elements) + 1e-8
+                    global_mags_mean = (global_mags_sum / total_tokens) + 1e-8
+                    
                     for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
                         act_m = batch_act[micro_start:micro_start+args.calib_batch_size]
                         tgt_q_m = tgt_q[micro_start:micro_start+args.calib_batch_size]
@@ -606,7 +646,6 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                             tgt_k_f = tgt_k_m.float()
                             tgt_v_f = tgt_v_m.float()
                             
-                            
                             with torch.no_grad():
                                 teacher_logits = compute_logits(tgt_q_f, tgt_k_f, cos, sin, num_heads, num_kv_heads, head_dim, act_m.size(0), args.seqlen)
                                 teacher_probs = F.softmax(teacher_logits, dim=-1)
@@ -619,10 +658,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                                 target_f32 = target.float()
                                 target_mags = torch.norm(target_f32, p=2, dim=-1)
                                 if args.loss_cos_type == 'weighted':
-                                    mag_weights = target_mags / (target_mags.mean() + 1e-8)
+                                    mag_weights = target_mags / global_mags_mean
                                 else:
                                     mag_weights = torch.ones_like(target_mags)
-                                target_scale = (target_f32 ** 2).mean() + 1e-8
+                                target_scale = global_target_scale
 
                             student_logits = compute_logits(out_q, out_k, cos, sin, num_heads, num_kv_heads, head_dim, act_m.size(0), args.seqlen)    
                             student_probs = F.softmax(student_logits, dim=-1)
@@ -764,6 +803,25 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                     optimizer.zero_grad(set_to_none=True)
                     loss_accum = 0
                     
+                    global_target_scale = 0.0
+                    global_mags_sum = 0.0
+                    total_elements = 0
+                    total_tokens = 0
+                    with torch.no_grad():
+                        for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
+                            tgt_g_m = tgt_g[micro_start:micro_start+args.calib_batch_size]
+                            tgt_u_m = tgt_u[micro_start:micro_start+args.calib_batch_size]
+                            target_m = activation_fn(tgt_g_m) * tgt_u_m
+                            target_f32 = target_m.float()
+                            
+                            global_target_scale += (target_f32 ** 2).sum().item()
+                            total_elements += target_f32.numel()
+                            target_mags = torch.norm(target_f32, p=2, dim=-1)
+                            global_mags_sum += target_mags.sum().item()
+                            total_tokens += target_mags.numel()
+                    global_target_scale = (global_target_scale / total_elements) + 1e-8
+                    global_mags_mean = (global_mags_sum / total_tokens) + 1e-8
+                    
                     for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
                         act_m = batch_act[micro_start:micro_start+args.calib_batch_size]
                         tgt_g_m = tgt_g[micro_start:micro_start+args.calib_batch_size]
@@ -779,8 +837,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="Processing Tran
                                 target = activation_fn(tgt_g_m) * tgt_u_m
                                 target_f32 = target.float()
                                 target_mags = torch.norm(target_f32, p=2, dim=-1)
-                                mag_weights = target_mags / (target_mags.mean() + 1e-8)
-                                target_scale = (target_f32 ** 2).mean() + 1e-8
+                                mag_weights = target_mags / global_mags_mean
+                                target_scale = global_target_scale
                             
                             micro_loss = loss_fn(output.float(), target_f32, mag_weights, target_scale)
                         
