@@ -90,7 +90,7 @@ for p in model.parameters():
 og_num_params = sum(p.numel() for p in model.parameters())
 print(f"Number of parameters before compression: {og_num_params}")
 
-filename = f"glrd_{args.model_name.split('/')[-1]}_r{args.ratio}_g{args.gradient_epochs}_cb{args.calib_eff_batch_size}"
+filename = f"glrd_{args.model_name.split('/')[-1]}_r{args.ratio}_g{args.gradient_epochs}_cb{args.calib_eff_batch_size}_seq{args.seqlen}"
 save_path = f"{args.output_dir_base}/{filename}.pt"
 
 # Dynamically map activation function (Handles LLaMA's SwiGLU, ViT's GELU, OPT's ReLU seamlessly)
@@ -609,6 +609,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 dummy = torch.zeros(1, args.seqlen, mod_q.out_features, device=DEVICE)
                 cos, sin = layer.self_attn.rotary_emb(dummy, position_ids)
 
+            attn_mask = layer_kwargs[0].get('attention_mask')
+            if attn_mask is not None:
+                attn_mask = attn_mask[0:1].to(DEVICE)
+
             def compute_qkv_states(q, k, v, cos, sin, num_h, num_kv_h, h_dim, bsz, seqlen):
                 q_states = q.view(bsz, seqlen, num_h, h_dim).transpose(1, 2)
                 k_states = k.view(bsz, seqlen, num_kv_h, h_dim).transpose(1, 2)
@@ -651,7 +655,11 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                             
                             with torch.no_grad():
                                 t_q_st, t_k_st, t_v_st = compute_qkv_states(tgt_q_f, tgt_k_f, tgt_v_f, cos, sin, num_heads, num_kv_heads, head_dim, act_m.size(0), args.seqlen)
-                                target = F.scaled_dot_product_attention(t_q_st, t_k_st, t_v_st, is_causal=True)
+                                
+                                if attn_mask is not None:
+                                    target = F.scaled_dot_product_attention(t_q_st, t_k_st, t_v_st, attn_mask=attn_mask)
+                                else:
+                                    target = F.scaled_dot_product_attention(t_q_st, t_k_st, t_v_st, is_causal=True)
 
                                 target_f32 = target.float()
                                 target_mags = torch.norm(target_f32, p=2, dim=-1)
@@ -662,7 +670,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                                 target_scale = (target_f32 ** 2).mean() + 1e-8
 
                             s_q_st, s_k_st, s_v_st = compute_qkv_states(out_q, out_k, out_v, cos, sin, num_heads, num_kv_heads, head_dim, act_m.size(0), args.seqlen)
-                            student_attn_out = F.scaled_dot_product_attention(s_q_st, s_k_st, s_v_st, is_causal=True)
+                            if attn_mask is not None:
+                                student_attn_out = F.scaled_dot_product_attention(s_q_st, s_k_st, s_v_st, attn_mask=attn_mask)
+                            else:
+                                student_attn_out = F.scaled_dot_product_attention(s_q_st, s_k_st, s_v_st, is_causal=True)
 
                             micro_loss = loss_fn(student_attn_out.float(), target_f32, mag_weights, target_scale)
                         
@@ -1003,6 +1014,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 dummy = torch.zeros(1, args.seqlen, num_heads * head_dim, device=DEVICE)
                 cos, sin = layer.self_attn.rotary_emb(dummy, position_ids)
 
+            attn_mask = layer_kwargs[0].get('attention_mask')
+            if attn_mask is not None:
+                attn_mask = attn_mask[0:1].to(DEVICE)
+
             def compute_qkv_states(q, k, v, cos, sin, num_h, num_kv_h, h_dim, bsz, seqlen):
                 q_states = q.view(bsz, seqlen, num_h, h_dim).transpose(1, 2)
                 k_states = k.view(bsz, seqlen, num_kv_h, h_dim).transpose(1, 2)
@@ -1036,7 +1051,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                             tgt_k_m = tgt_k[micro_start:micro_start+args.calib_batch_size].float()
                             tgt_v_m = tgt_v[micro_start:micro_start+args.calib_batch_size].float()
                             t_q_st, t_k_st, t_v_st = compute_qkv_states(tgt_q_m, tgt_k_m, tgt_v_m, cos, sin, num_heads, num_kv_heads, head_dim, tgt_q_m.size(0), args.seqlen)
-                            target_m = F.scaled_dot_product_attention(t_q_st, t_k_st, t_v_st, is_causal=True)
+                            if attn_mask is not None:
+                                target_m = F.scaled_dot_product_attention(t_q_st, t_k_st, t_v_st, attn_mask=attn_mask)
+                            else:
+                                target_m = F.scaled_dot_product_attention(t_q_st, t_k_st, t_v_st, is_causal=True)
                             target_f32 = target_m.float()
                             
                             global_target_scale += (target_f32 ** 2).sum().item()
@@ -1062,7 +1080,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                             
                             with torch.no_grad():
                                 t_q_st, t_k_st, t_v_st = compute_qkv_states(tgt_q_f, tgt_k_f, tgt_v_f, cos, sin, num_heads, num_kv_heads, head_dim, act_m.size(0), args.seqlen)
-                                target = F.scaled_dot_product_attention(t_q_st, t_k_st, t_v_st, is_causal=True)
+                                if attn_mask is not None:
+                                    target = F.scaled_dot_product_attention(t_q_st, t_k_st, t_v_st, attn_mask=attn_mask)
+                                else:
+                                    target = F.scaled_dot_product_attention(t_q_st, t_k_st, t_v_st, is_causal=True)
                                 target_f32 = target.float()
                                 target_mags = torch.norm(target_f32, p=2, dim=-1)
                                 if args.loss_cos_type == 'weighted':
@@ -1072,7 +1093,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                                 target_scale = global_target_scale
 
                             s_q_st, s_k_st, s_v_st = compute_qkv_states(out_q, out_k, out_v, cos, sin, num_heads, num_kv_heads, head_dim, act_m.size(0), args.seqlen)
-                            student_attn_out = F.scaled_dot_product_attention(s_q_st, s_k_st, s_v_st, is_causal=True)
+                            if attn_mask is not None:
+                                student_attn_out = F.scaled_dot_product_attention(s_q_st, s_k_st, s_v_st, attn_mask=attn_mask)
+                            else:
+                                student_attn_out = F.scaled_dot_product_attention(s_q_st, s_k_st, s_v_st, is_causal=True)
                             micro_loss = loss_fn(student_attn_out.float(), target_f32, mag_weights, target_scale)
                         
                         (micro_loss * (act_m.size(0) / batch_act.size(0))).backward()
