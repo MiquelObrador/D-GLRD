@@ -13,7 +13,7 @@ from transformers.activations import ACT2FN
 from transformers.models.llama.modeling_llama import apply_rotary_pos_emb
 from utils.utils import (replace_module_by_name, get_calib_train_data,
                    get_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device, resolve_dynamic_rank, predict_rank)
-from modules.modules import SVDLinearLayer, FastHybridLoss, Catcher, SplitSVD_QKV
+from modules.modules import SVDLinearLayer, FastHybridLoss, Catcher, SplitSVD_QKV, FusedSVD_GateUp
 from tqdm import tqdm
 import os
 import argparse
@@ -271,6 +271,12 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                         processed_linears.add(name)
                         processed_linears.add(gate_name)
                     continue
+            elif "gate_up_proj" in name:
+                # Fused gate+up projection (e.g. phi-4, Mistral-v0.3).
+                # Tag with sentinel so the dispatch branch below can handle it.
+                grouped_linears.append([name, "FUSED_GATE_UP"])
+                processed_linears.add(name)
+                continue
 
         if args.joint_qkv:
             if "q_proj" in name:
@@ -1136,8 +1142,208 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             except: pass
             torch.cuda.empty_cache()
 
+        elif len(group) == 2 and group[1] == "FUSED_GATE_UP":
+            # ------------------------------------------------------------------
+            # Joint SwiGLU calibration for models that expose a single fused
+            # gate_up_proj weight of shape [2 * intermediate, hidden].
+            # We split the weight vertically in two equal halves, treat each half
+            # as an independent SVD layer, optimise them jointly through the
+            # SwiGLU non-linearity, and then replace the original module with a
+            # FusedSVD_GateUp wrapper that concatenates their outputs.
+            # ------------------------------------------------------------------
+            name_fused = group[0]
+            full_fused  = f"{layer_name}.{name_fused}"
+            mod_fused   = layer.get_submodule(name_fused)
+
+            num_samples = len(clean_hidden_states)
+            cpu_inputs  = torch.empty((num_samples, args.seqlen, mod_fused.in_features), dtype=torch.bfloat16)
+
+            hook_state_in = {"idx": 0}
+
+            def get_input_hook():
+                def hook(mod, inp, out):
+                    inp_tensor = inp[0].detach()
+                    if inp_tensor.dim() == 2:
+                        inp_tensor = inp_tensor.reshape(1, args.seqlen, -1)
+                    cpu_inputs[hook_state_in["idx"]] = inp_tensor.cpu().bfloat16()[0]
+                    hook_state_in["idx"] += 1
+                return hook
+
+            hook_handle = mod_fused.register_forward_hook(get_input_hook())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden   = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
+                    current_args   = move_args_to_device(layer_args[i], DEVICE)
+                    _ = layer(batch_hidden, *current_args, **current_kwargs)
+            hook_handle.remove()
+
+            # Capture fused teacher target → immediately compute SwiGLU output
+            intermediate = mod_fused.out_features // 2  # half of the fused dim
+            cpu_t_fused  = torch.empty((num_samples, args.seqlen, intermediate), dtype=torch.bfloat16)
+
+            teacher_fused = teacher_layer.get_submodule(name_fused)
+            hook_state_fused = {"idx": 0}
+
+            def get_teacher_fused_hook():
+                def hook(mod, inp, out):
+                    out_tensor = out.detach()
+                    if out_tensor.dim() == 2:
+                        out_tensor = out_tensor.reshape(1, args.seqlen, -1)
+                    gate_t = out_tensor[..., :intermediate]
+                    up_t   = out_tensor[..., intermediate:]
+                    fused  = activation_fn(gate_t) * up_t
+                    cpu_t_fused[hook_state_fused["idx"]] = fused.cpu().bfloat16()[0]
+                    hook_state_fused["idx"] += 1
+                return hook
+
+            h_fused = teacher_fused.register_forward_hook(get_teacher_fused_hook())
+            with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                for i in range(len(clean_hidden_states)):
+                    batch_hidden   = clean_hidden_states[i].to(DEVICE)
+                    current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                    current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
+                    current_args   = move_args_to_device(layer_args[i], DEVICE)
+                    _ = teacher_layer(batch_hidden, *current_args, **current_kwargs)
+            h_fused.remove()
+
+            # Split the fused weight into gate / up halves and create SVD layers
+            def create_fused_svd_half(W_half, b_half, half_name):
+                mod_fused.to(DEVICE).float()
+                out_f, in_f = W_half.shape
+                full_half_name = f"{full_fused}.{half_name}"
+                if getattr(args, 'use_heuristic', False):
+                    # heuristic rank was computed for the full fused layer;
+                    # each half has half the output dims → use half the rank
+                    lr_full = normalized_heuristic_ranks.get(full_fused, get_truncate(in_f, out_f * 2, args.ratio))
+                    lr = max(1, lr_full // 2)
+                else:
+                    lr_full = resolve_dynamic_rank(full_fused, in_f, out_f * 2, dynamic_ranks, args.ratio, args.seqlen)
+                    lr = max(1, lr_full // 2)
+                print(f"Compressing {full_fused} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
+                U, S, VT = torch.linalg.svd(W_half, full_matrices=False)
+                s_sqrt = torch.diag(torch.sqrt(S))
+                return SVDLinearLayer(
+                    vt_parameter=torch.matmul(s_sqrt[:lr, :lr], VT[:lr, :]),
+                    u_parameter=torch.matmul(U[:, :lr], s_sqrt[:lr, :lr]),
+                    bias=b_half,
+                ).to(DEVICE).train()
+
+            mod_fused.to(DEVICE).float()
+            W_full = mod_fused.weight.data.clone().to(DEVICE)
+            W_gate = W_full[:intermediate, :]   # top half
+            W_up   = W_full[intermediate:, :]   # bottom half
+
+            b_gate = b_up = None
+            if getattr(mod_fused, 'bias', None) is not None:
+                b_full = mod_fused.bias.data.clone().to(DEVICE)
+                b_gate = b_full[:intermediate]
+                b_up   = b_full[intermediate:]
+
+            svd_gate = create_fused_svd_half(W_gate, b_gate, "gate")
+            svd_up   = create_fused_svd_half(W_up,   b_up,   "up")
+
+            optimizer = torch.optim.AdamW(
+                list(svd_gate.parameters()) + list(svd_up.parameters()),
+                lr=5e-4, weight_decay=0.0, fused=True
+            )
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.gradient_epochs, eta_min=1e-6)
+            loss_fn = FastHybridLoss(alpha=args.default_alpha, weights=None).to(DEVICE)
+
+            # Rechunk along sequence dim (MLP tokens are independent)
+            cpu_inputs  = rechunk_seqlen(cpu_inputs,  mlp_chunk_seqlen)
+            cpu_t_fused = rechunk_seqlen(cpu_t_fused, mlp_chunk_seqlen)
+
+            num_samples = cpu_inputs.size(0)
+            pre_sliced = [
+                {'inp': cpu_inputs[i:i+args.calib_eff_batch_size],
+                 't_fused': cpu_t_fused[i:i+args.calib_eff_batch_size]}
+                for i in range(0, num_samples, args.calib_eff_batch_size)
+            ]
+
+            epoch_pbar = tqdm(range(args.gradient_epochs),
+                              desc=f"Optimizing Fused SwiGLU ({name_fused})", leave=False)
+            for epoch in epoch_pbar:
+                epoch_loss = 0
+                for b_idx in torch.randperm(len(pre_sliced)).tolist():
+                    b_data    = pre_sliced[b_idx]
+                    batch_act = b_data['inp'].to(DEVICE, non_blocking=True)
+                    tgt_fused = b_data['t_fused'].to(DEVICE, non_blocking=True)
+
+                    optimizer.zero_grad(set_to_none=True)
+                    loss_accum = 0
+
+                    global_target_scale = 0.0
+                    global_mags_sum     = 0.0
+                    total_elements      = 0
+                    total_tokens        = 0
+                    with torch.no_grad():
+                        for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
+                            tgt_m      = tgt_fused[micro_start:micro_start+args.calib_batch_size]
+                            target_f32 = tgt_m.float()
+                            global_target_scale += (target_f32 ** 2).sum().item()
+                            total_elements      += target_f32.numel()
+                            target_mags          = torch.norm(target_f32, p=2, dim=-1)
+                            global_mags_sum     += target_mags.sum().item()
+                            total_tokens        += target_mags.numel()
+                    global_target_scale = (global_target_scale / total_elements) + 1e-8
+                    global_mags_mean    = (global_mags_sum / total_tokens) + 1e-8
+
+                    for micro_start in range(0, batch_act.size(0), args.calib_batch_size):
+                        act_m = batch_act[micro_start:micro_start+args.calib_batch_size]
+                        tgt_m = tgt_fused[micro_start:micro_start+args.calib_batch_size]
+
+                        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                            out_g  = svd_gate(act_m)
+                            out_u  = svd_up(act_m)
+                            output = activation_fn(out_g) * out_u
+
+                            with torch.no_grad():
+                                target_f32  = tgt_m.float()
+                                target_mags = torch.norm(target_f32, p=2, dim=-1)
+                                if args.loss_cos_type == 'weighted':
+                                    mag_weights = target_mags / global_mags_mean
+                                else:
+                                    mag_weights = torch.ones_like(target_mags)
+                                target_scale = global_target_scale
+
+                            micro_loss = loss_fn(output.float(), target_f32, mag_weights, target_scale)
+
+                        (micro_loss * (act_m.size(0) / batch_act.size(0))).backward()
+                        loss_accum += micro_loss.item() * (act_m.size(0) / batch_act.size(0))
+
+                    torch.nn.utils.clip_grad_norm_(
+                        list(svd_gate.parameters()) + list(svd_up.parameters()), max_norm=5.0
+                    )
+                    optimizer.step()
+                    epoch_loss += loss_accum
+
+                scheduler.step()
+                epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})
+
+            svd_gate.eval().bfloat16()
+            svd_up.eval().bfloat16()
+            fused_module = FusedSVD_GateUp(svd_gate, svd_up).to(DEVICE)
+            replace_module_by_name(layer, name_fused, fused_module)
+
+            del svd_gate, svd_up, mod_fused, fused_module, W_full, W_gate, W_up
+            del cpu_inputs, cpu_t_fused, pre_sliced, optimizer, loss_fn, scheduler
+            if 'teacher_fused' in locals(): del teacher_fused
+            if 'target_f32'    in locals(): del target_f32
+            if 'target_mags'   in locals(): del target_mags
+            if 'mag_weights'   in locals(): del mag_weights
+            if 'target_scale'  in locals(): del target_scale
+            if 'out_g'         in locals(): del out_g
+            if 'out_u'         in locals(): del out_u
+            if 'output'        in locals(): del output
+            gc.collect()
+            try: ctypes.CDLL("libc.so.6").malloc_trim(0)
+            except: pass
+            torch.cuda.empty_cache()
+
         else:
-            # Joint optimization for SwiGLU (gate_proj and up_proj)
+            # Joint optimization for SwiGLU (separate gate_proj and up_proj)
             name_gate, name_up = group[0], group[1]
             full_gate, full_up = f"{layer_name}.{name_gate}", f"{layer_name}.{name_up}"
             mod_gate = layer.get_submodule(name_gate)
