@@ -290,3 +290,21 @@ class SplitSVD_QKV(nn.Module):
         qkv = torch.cat([q_res, k_res, v_res], dim=-2)
         qkv = qkv.view(*q.shape[:-1], -1) 
         return qkv
+
+
+class FusedSVD_GateUp(nn.Module):
+    """Drop-in replacement for a fused gate_up_proj linear.
+
+    The original weight has shape ``[2 * intermediate, hidden]``.  After
+    compression we store two independent SVD layers (gate and up halves) and
+    concatenate their outputs so the output shape is identical to the original.
+    """
+    def __init__(self, svd_gate: SVDLinearLayer, svd_up: SVDLinearLayer):
+        super().__init__()
+        self.svd_gate = svd_gate
+        self.svd_up = svd_up
+
+    def forward(self, x):
+        gate_out = self.svd_gate(x)   # [..., intermediate]
+        up_out   = self.svd_up(x)     # [..., intermediate]
+        return torch.cat([gate_out, up_out], dim=-1)  # [..., 2 * intermediate]
