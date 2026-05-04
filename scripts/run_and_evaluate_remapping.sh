@@ -14,7 +14,7 @@ OUTPUT_DIR_BASE="results"
 EVAL_OUTPUT_DIR="benchmark_results/evaluations"
 SEED=42
 ACT_FUNC="aware"
-QK_ALPHA=0.25
+QK_ALPHA=1.0
 DEFAULT_ALPHA=1.0
 LOSS_MSE_TYPE="plain"
 LOSS_COS_TYPE="weighted"
@@ -40,6 +40,8 @@ while [[ "$#" -gt 0 ]]; do
         --loss-mse-type) LOSS_MSE_TYPE="$2"; shift ;;
         --loss-cos-type) LOSS_COS_TYPE="$2"; shift ;;
         --dynamic-ranks) DYNAMIC_RANKS="$2"; shift ;;
+        --use-heuristic) USE_HEURISTIC="true"; ;;
+        --no-joint-qkv) NO_JOINT_QKV="true"; ;;
         -h|--help) 
             echo "Usage: $0 [options]"
             echo "Options include all flags from run_glrd_remapping.sh, plus:"
@@ -55,7 +57,7 @@ done
 cd "$(dirname "$0")/.."
 
 echo "========================================"
-echo ">>> Step 1: Running GLRD Compression"
+echo ">>> Step 1: Running GLRD Compression (Remapping)"
 echo "========================================"
 
 bash scripts/run_glrd_remapping.sh \
@@ -75,9 +77,11 @@ bash scripts/run_glrd_remapping.sh \
     --default-alpha "$DEFAULT_ALPHA" \
     --loss-mse-type "$LOSS_MSE_TYPE" \
     --loss-cos-type "$LOSS_COS_TYPE" \
-    ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"}
+    ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"} \
+    ${USE_HEURISTIC:+--use-heuristic} \
+    ${NO_JOINT_QKV:+--no-joint-qkv}
 
-# Determine the name of the generated model file using the exact logic from GLRD.py
+# Determine the name of the generated model file using the exact logic from GLRD_remapping.py
 MODEL_BASENAME=$(basename "$MODEL_NAME")
 GENERATED_MODEL_PATH="${OUTPUT_DIR_BASE}/glrd_remapping_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}.pt"
 
