@@ -90,7 +90,7 @@ for p in model.parameters():
 og_num_params = sum(p.numel() for p in model.parameters())
 print(f"Number of parameters before compression: {og_num_params}")
 
-filename = f"glrd_{args.model_name.split('/')[-1]}_r{args.ratio}_g{args.gradient_epochs}_cb{args.calib_eff_batch_size}_seq{args.seqlen}"
+filename = f"glrd_{args.model_name.split('/')[-1]}_r{args.ratio}_g{args.gradient_epochs}_cb{args.calib_eff_batch_size}"
 save_path = f"{args.output_dir_base}/{filename}.pt"
 
 # Dynamically map activation function (Handles LLaMA's SwiGLU, ViT's GELU, OPT's ReLU seamlessly)
@@ -603,11 +603,14 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             pe = layer_kwargs[0].get('position_embeddings')
             if pe is not None:
                 cos, sin = pe[0].to(DEVICE), pe[1].to(DEVICE)
-            else:
+            elif hasattr(layer, 'self_attn') and hasattr(layer.self_attn, 'rotary_emb'):
                 # fallback: recompute from position_ids
                 position_ids = layer_kwargs[0]['position_ids'].to(DEVICE)
                 dummy = torch.zeros(1, args.seqlen, mod_q.out_features, device=DEVICE)
                 cos, sin = layer.self_attn.rotary_emb(dummy, position_ids)
+            else:
+                # No positional embeddings (e.g. OPT) — skip RoPE entirely
+                cos, sin = None, None
 
             attn_mask = layer_kwargs[0].get('attention_mask')
             if attn_mask is not None:
@@ -618,8 +621,9 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 k_states = k.view(bsz, seqlen, num_kv_h, h_dim).transpose(1, 2)
                 v_states = v.view(bsz, seqlen, num_kv_h, h_dim).transpose(1, 2)
                 
-                # Apply RoPE before the attention
-                q_states, k_states = apply_rotary_pos_emb(q_states, k_states, cos, sin)
+                # Apply RoPE only when positional embeddings exist
+                if cos is not None and sin is not None:
+                    q_states, k_states = apply_rotary_pos_emb(q_states, k_states, cos, sin)
                 
                 if num_kv_h != num_h:
                     k_states = k_states.repeat_interleave(num_h // num_kv_h, dim=1)
@@ -1328,11 +1332,13 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             current_kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
             current_kwargs = add_rope_to_kwargs(layer, current_kwargs, DEVICE, args.seqlen)
             current_args = move_args_to_device(layer_args[i], DEVICE)
-            layer_out = teacher_layer(batch_hidden, *current_args, **current_kwargs)[0] 
+            layer_out = teacher_layer(batch_hidden, *current_args, **current_kwargs)[0]
             next_clean_states.append(layer_out.cpu().bfloat16())
+            # Explicitly free GPU copies of kwargs/args (OPT's 4D attention mask can be large)
+            del batch_hidden, current_kwargs, current_args, layer_out
 
     clean_hidden_states = next_clean_states
-    
+
     del next_clean_states
     del teacher_layer
     layer.to('cpu')
@@ -1340,6 +1346,10 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
     try: ctypes.CDLL("libc.so.6").malloc_trim(0)
     except: pass
     torch.cuda.empty_cache()
+
+    # Per-layer RAM report to detect leaks early
+    current_cpu_ram = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 ** 2)
+    print(f"[Layer {layer_idx}] done | Peak CPU RAM so far: {current_cpu_ram:.2f} GB")
 
 del clean_hidden_states, layer_kwargs, layer_args
 gc.collect()
