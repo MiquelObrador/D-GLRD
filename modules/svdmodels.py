@@ -2,8 +2,8 @@
 
 import torch.nn as nn
 import torch
-from modules.modules import SVDLinearLayer, DobiSVDLinearLayer, SplitSVD_QKV
-from utils.utils import replace_module_by_name, get_truncate, get_dobi_truncate
+from modules.modules import SVDLinearLayer, DobiSVDLinearLayer, SplitSVD_QKV, FusedSVD_GateUp
+from utils.utils import replace_module_by_name, get_truncate, get_dobi_truncate, resolve_dynamic_rank
 from tqdm import tqdm
 from utils.quantize_llm import quantize_linear_layer
 import math
@@ -96,22 +96,37 @@ class SVDModel(nn.Module):
                 replace_module_by_name(model, name, svd_layer)
                 continue
 
+            # Determine if this is a FusedSVD_GateUp module
+            fused_gate_u_key = f"{name}.svd_gate.u_linear.weight"
+            if fused_gate_u_key in state_dict:
+                def create_dummy_svd_gateup(part_name):
+                    p_u_key = f"{name}.{part_name}.u_linear.weight"
+                    p_vt_key = f"{name}.{part_name}.vt_linear.weight"
+                    p_b_key = f"{name}.{part_name}.u_linear.bias"
+                    
+                    rank = state_dict[p_u_key].shape[1]
+                    out_f = state_dict[p_u_key].shape[0]
+                    in_f = state_dict[p_vt_key].shape[1]
+                    bias_tensor = torch.empty(out_f, device='meta') if p_b_key in state_dict else None
+                    
+                    vt_param = torch.empty(rank, in_f, device='meta')
+                    u_param = torch.empty(out_f, rank, device='meta')
+                    return SVDLinearLayer(vt_param, u_param, bias=bias_tensor, from_savepoint=True)
+
+                svd_gate = create_dummy_svd_gateup("svd_gate")
+                svd_up = create_dummy_svd_gateup("svd_up")
+                
+                svd_layer = FusedSVD_GateUp(svd_gate, svd_up)
+                replace_module_by_name(model, name, svd_layer)
+                continue
+
             # Determine the low rank
             u_key = f"{name}.u_linear.weight"
             if u_key in state_dict:
                  rank = state_dict[u_key].shape[1]
                  low_rank = rank
-            elif low_rank_dict is not None and name in low_rank_dict:
-                gamma = low_rank_dict[name]
-                m,n = out_features, in_features
-                cut = min(n,m) / SEQLEN
-                rank_step = 32
-                if cut > 1:
-                    low_rank = int(min(m, n, max(1, cut*math.ceil(gamma)))) + (rank_step//2)
-                    low_rank = low_rank // rank_step * rank_step
-                else:
-                    low_rank = int(min(m, n, max(1, math.ceil(gamma)))) + (rank_step//2)
-                    low_rank = low_rank // rank_step * rank_step
+            elif low_rank_dict is not None:
+                low_rank = resolve_dynamic_rank(name, in_features, out_features, low_rank_dict, ratio, SEQLEN)
             else:
                 low_rank = get_truncate(in_features, out_features, ratio)
             # SVD needs a vt parameter and a u_parameter, we can create a dummy ones to initialize the SVD layer and the load the weights later
@@ -150,6 +165,12 @@ class SVDModel(nn.Module):
         
         instance.model.load_state_dict(state_dict, strict=False)
         instance.model.eval()
+        
+        # Cleanup
+        del state_dict
+        del model_file
+        import gc
+        gc.collect()
         
         return instance.model
 
@@ -205,17 +226,8 @@ class SVDModel(nn.Module):
             if u_key in state_dict:
                  rank = state_dict[u_key].shape[0]
                  low_rank = rank
-            elif low_rank_dict is not None and name in low_rank_dict:
-                gamma = low_rank_dict[name]
-                m,n = out_features, in_features
-                cut = min(n,m) / SEQLEN
-                rank_step = 32
-                if cut > 1:
-                    low_rank = int(min(m, n, max(1, cut*math.ceil(gamma)))) + (rank_step//2)
-                    low_rank = low_rank // rank_step * rank_step
-                else:
-                    low_rank = int(min(m, n, max(1, math.ceil(gamma)))) + (rank_step//2)
-                    low_rank = low_rank // rank_step * rank_step
+            elif low_rank_dict is not None:
+                low_rank = resolve_dynamic_rank(name, in_features, out_features, low_rank_dict, ratio, SEQLEN, fallback_type='dobi')
             else:
                 low_rank = get_dobi_truncate(in_features, out_features, ratio)
             
@@ -246,5 +258,11 @@ class SVDModel(nn.Module):
         
         instance.model.load_state_dict(state_dict, strict=False)
         instance.model.eval()
+        
+        # Cleanup
+        del state_dict
+        del model_file
+        import gc
+        gc.collect()
         
         return instance.model

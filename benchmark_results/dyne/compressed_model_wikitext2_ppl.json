@@ -1,0 +1,6 @@
+{
+    "model": "compressed_model",
+    "metric": "ppl",
+    "dataset": "wikitext2",
+    "value": 14.6875
+}

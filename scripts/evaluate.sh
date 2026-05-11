@@ -5,6 +5,7 @@ MODEL_BASE=""
 MODEL_PATH=""
 OUTPUT_DIR="benchmark_results/evaluations"
 SEQ_LEN=2048
+LOW_RANK_DICT=""
 
 # Parse arguments
 while [[ "$#" -gt 0 ]]; do
@@ -13,13 +14,14 @@ while [[ "$#" -gt 0 ]]; do
         --model_path) MODEL_PATH="$2"; shift ;;
         --output_dir) OUTPUT_DIR="$2"; shift ;;
         --seq_len) SEQ_LEN="$2"; shift ;;
+        --low_rank_dict) LOW_RANK_DICT="$2"; shift ;;
         *) echo "Unknown parameter passed: $1"; exit 1 ;;
     esac
     shift
 done
 
 if [ -z "$MODEL_BASE" ] || [ -z "$MODEL_PATH" ]; then
-    echo "Usage: $0 --model_base <model_base> --model_path <model_path> [--output_dir <dir>] [--seq_len <seq_len>]"
+    echo "Usage: $0 --model_base <model_base> --model_path <model_path> [--output_dir <dir>] [--seq_len <seq_len>] [--low_rank_dict <path>]"
     echo "Example: $0 --model_base meta-llama/Llama-2-7b-hf --model_path results/model.pt --output_dir benchmark_results/evaluations"
     exit 1
 fi
@@ -33,6 +35,7 @@ echo "Model Base: $MODEL_BASE"
 echo "Model Path: $MODEL_PATH"
 echo "Output Dir: $OUTPUT_DIR"
 echo "Sequence Length: $SEQ_LEN"
+echo "Low Rank Dict: $LOW_RANK_DICT"
 echo "========================================"
 
 # Change to the root so that `evaluate.py` is in the present working directory
@@ -45,9 +48,11 @@ for dataset in "${PPL_DATASETS[@]}"; do
         --model_base "$MODEL_BASE" \
         --model_path "$MODEL_PATH" \
         --eval_metric ppl \
+        --batch_size 1 \
         --eval_dataset "$dataset" \
         --seq_len "$SEQ_LEN" \
-        --output_dir "$OUTPUT_DIR"
+        --output_dir "$OUTPUT_DIR" \
+        ${LOW_RANK_DICT:+--low_rank_dict_path "$LOW_RANK_DICT"}
 done
 
 # Evaluate Accuracy
@@ -59,7 +64,8 @@ for dataset in "${ACC_DATASETS[@]}"; do
         --eval_metric accuracy \
         --eval_dataset "$dataset" \
         --seq_len "$SEQ_LEN" \
-        --output_dir "$OUTPUT_DIR"
+        --output_dir "$OUTPUT_DIR" \
+        ${LOW_RANK_DICT:+--low_rank_dict_path "$LOW_RANK_DICT"}
 done
 
 echo "Evaluation completed successfully."

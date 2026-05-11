@@ -1,0 +1,14 @@
+{
+    "model": "compressed_model",
+    "metric": "accuracy",
+    "dataset": "piqa",
+    "value": {
+        "piqa": {
+            "alias": "piqa",
+            "acc,none": 0.6300326441784548,
+            "acc_stderr,none": 0.01126441522341527,
+            "acc_norm,none": 0.6349292709466812,
+            "acc_norm_stderr,none": 0.011233021830554829
+        }
+    }
+}

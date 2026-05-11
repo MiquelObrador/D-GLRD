@@ -185,45 +185,149 @@ transformer_layers[0] = original_layer_0
 model.to('cpu')
 torch.cuda.empty_cache()
 
-# --- PRE-COMPUTE AND NORMALIZE HEURISTIC RANKS ---
+# --- PASS 1: INTRA-LAYER CUMULATIVE ERROR ALLOCATION (CEARA) ---
+# --- PASS 1: CUMULATIVE ERROR AWARE RANK ALLOCATION (CEARA) ---
 if args.use_heuristic:
-    print("Normalizing heuristic ranks globally to hit exact target ratio...")
-    total_target_params = 0
-    total_raw_heuristic_params = 0
-    raw_ranks = {}
+    print("\n--- Pass 1: Profiling Cumulative Error & Spectral Density ---")
     
-    total_layers = len(transformer_layers)
-    for layer_idx, layer in enumerate(transformer_layers):
+    TARGET_PROJS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+    raw_scores = {}
+    original_params = {}
+    total_original_params = 0
+    
+    prof_samples = min(4, len(clean_hidden_states))
+    prof_clean_states = [h.clone() for h in clean_hidden_states[:prof_samples]]
+    prof_noisy_states = [h.clone() for h in clean_hidden_states[:prof_samples]]
+    
+    for layer_idx, layer in enumerate(tqdm(transformer_layers, desc="CEARA Profiling")):
         layer_name = f"{layer_prefix}.{layer_idx}"
+        layer.to(DEVICE)
+        
+        # 1. Measure Cumulative Error drifting into this layer
+        error_sum = 0
+        for c, n in zip(prof_clean_states, prof_noisy_states):
+            error_sum += torch.norm(c.to(DEVICE) - n.to(DEVICE), p='fro').item() / c.numel()
+        layer_error_penalty = error_sum / prof_samples
+        
+        # 2. Temporarily compress to SIMULATE noise
+        original_weights = {}
         for sub_name, module in layer.named_modules():
-            if isinstance(module, nn.Linear):
+            if isinstance(module, nn.Linear) and sub_name.split('.')[-1] in TARGET_PROJS:
+                W = module.weight.data.clone()
+                original_weights[sub_name] = W
+                
+                out_f, in_f = W.shape
+                uniform_rank = max(1, int((out_f * in_f * args.ratio) / (out_f + in_f)))
+                U, S, VT = torch.linalg.svd(W.float(), full_matrices=False)
+                W_approx = U[:, :uniform_rank] @ torch.diag(S[:uniform_rank]) @ VT[:uniform_rank, :]
+                module.weight.data = W_approx.to(W.dtype)
+
+        # 3. Hook to capture NOISY inputs
+        noisy_inputs = {}
+        def get_hook(name):
+            def hook(mod, inp, out):
+                if name not in noisy_inputs: noisy_inputs[name] = []
+                noisy_inputs[name].append(inp[0].detach().cpu())
+            return hook
+
+        handles = []
+        for sub_name, module in layer.named_modules():
+            if isinstance(module, nn.Linear) and sub_name.split('.')[-1] in TARGET_PROJS:
+                handles.append(module.register_forward_hook(get_hook(sub_name)))
+
+        # 4. Push data
+        next_noisy_states = []
+        with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+            for i in range(prof_samples):
+                inp = prof_noisy_states[i].to(DEVICE)
+                kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                kwargs = add_rope_to_kwargs(layer, kwargs, DEVICE, args.seqlen)
+                args_dev = move_args_to_device(layer_args[i], DEVICE)
+                out = layer(inp, *args_dev, **kwargs)[0]
+                next_noisy_states.append(out.cpu())
+
+        for h in handles: h.remove()
+
+        # 5. Calculate Spectral Density
+        for sub_name, module in layer.named_modules():
+            if isinstance(module, nn.Linear) and sub_name.split('.')[-1] in TARGET_PROJS:
                 full_name = f"{layer_name}.{sub_name}"
-                in_f, out_f = module.in_features, module.out_features
                 
-                # Original target budget for this layer (what SVD would ideally consume)
-                target_params = (in_f * out_f * args.ratio)
-                total_target_params += target_params
+                module.weight.data = original_weights[sub_name]
+                W = module.weight.data.float().to(DEVICE)
+                out_f, in_f = W.shape
                 
-                # Raw heuristic parameter cost
-                base_rank = get_truncate(in_f, out_f, args.ratio)
-                proj_type = sub_name.split('.')[-1]
-                raw_rank = predict_rank(layer_idx, proj_type, base_rank, total_layers)
+                original_params[full_name] = (out_f, in_f)
+                total_original_params += (out_f * in_f)
                 
-                raw_ranks[full_name] = {'rank': raw_rank, 'in_f': in_f, 'out_f': out_f}
-                total_raw_heuristic_params += raw_rank * (in_f + out_f)
+                X_tilde = torch.cat(noisy_inputs[sub_name], dim=0).view(-1, in_f).float().to(DEVICE)
+                H_tilde = torch.matmul(X_tilde.T, X_tilde) / X_tilde.shape[0]
+                
+                WH = torch.matmul(W, H_tilde)
+                total_energy = torch.sum(W * WH).item()
+                
+                # THE FIX: Normalize by matrix size to get density, preventing GQA bias
+                density_score = total_energy / (out_f * in_f)
+                
+                error_multiplier = 1.0 + (10.0 * layer_error_penalty) 
+                raw_scores[full_name] = density_score * error_multiplier
+                
+                del W, X_tilde, H_tilde, WH
+                
+        next_clean_states = []
+        with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+            for i in range(prof_samples):
+                inp = prof_clean_states[i].to(DEVICE)
+                kwargs = move_kwargs_to_device(layer_kwargs[i], DEVICE)
+                kwargs = add_rope_to_kwargs(layer, kwargs, DEVICE, args.seqlen)
+                args_dev = move_args_to_device(layer_args[i], DEVICE)
+                out = layer(inp, *args_dev, **kwargs)[0]
+                next_clean_states.append(out.cpu())
+                
+        prof_noisy_states = next_noisy_states
+        prof_clean_states = next_clean_states
+        layer.to('cpu')
+        torch.cuda.empty_cache()
+
+    # --- WATER-FILLING BUDGET ALLOCATOR ---
+    print("\nNormalizing exact global parameter budget via Water-Filling...")
+    total_target_params = int(total_original_params * args.ratio)
     
-    # Correction scalar
-    normalization_factor = total_target_params / total_raw_heuristic_params if total_raw_heuristic_params > 0 else 1.0
-    
-    # Pass 2: Normalize and store
     normalized_heuristic_ranks = {}
-    for full_name, info in raw_ranks.items():
-        adjusted_rank = max(1, int(round(info['rank'] * normalization_factor)))
-        # Ensure it doesn't exceed matrix dimensions
-        adjusted_rank = min(adjusted_rank, min(info['in_f'], info['out_f']))
-        normalized_heuristic_ranks[full_name] = adjusted_rank
+    active_names = list(raw_scores.keys())
+    budget_remaining = total_target_params
     
-    print(f"Heuristic normalization factor: {normalization_factor:.4f}")
+    # Iteratively distribute budget. If a matrix maxes out, redistribute its leftover budget.
+    while active_names and budget_remaining > 0:
+        current_score_sum = sum(raw_scores[name] for name in active_names)
+        if current_score_sum == 0: break
+        
+        next_active_names = []
+        for name in active_names:
+            out_f, in_f = original_params[name]
+            max_rank = min(out_f, in_f)
+            
+            # Proportional param budget
+            params_allocated = budget_remaining * (raw_scores[name] / current_score_sum)
+            rank_allocated = params_allocated / (in_f + out_f)
+            aligned_rank = max(32, int(round(rank_allocated / 32) * 32))
+            
+            if aligned_rank >= max_rank:
+                normalized_heuristic_ranks[name] = max_rank
+                budget_remaining -= max_rank * (in_f + out_f)
+            else:
+                normalized_heuristic_ranks[name] = aligned_rank
+                next_active_names.append(name)
+                
+        # If no matrices maxed out in this pass, the allocation is stable
+        if len(next_active_names) == len(active_names):
+            break
+        active_names = next_active_names
+        
+    allocated_params = sum(r * sum(original_params[n]) for n, r in normalized_heuristic_ranks.items())
+    
+    print(f"Target Params: {total_target_params} | Actually Allocated: {allocated_params}")
+    print(f"Effective Global Ratio: {allocated_params / total_original_params:.4f}\n")
 
 # 2. Iterate layer by layer
 for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Transformer layers | Joint QKV: {args.joint_qkv}")):

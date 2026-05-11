@@ -95,7 +95,8 @@ bash scripts/evaluate.sh \
     --model_base "$MODEL_NAME" \
     --model_path "$GENERATED_MODEL_PATH" \
     --output_dir "$EVAL_OUTPUT_DIR" \
-    --seq_len "$SEQLEN"
+    --seq_len "$SEQLEN" \
+    ${DYNAMIC_RANKS:+--low_rank_dict "$DYNAMIC_RANKS"}
 
 echo ""
 echo ">>> Run and evaluate macro completed successfully!"
