@@ -64,7 +64,6 @@ for ratio in "${RATIOS[@]}"; do
             --calib-samples "$samples" \
             --output-dir-base "$EXP_DIR" \
             --eval-output-dir "$EVAL_DIR" \
-            --use-heuristic \
             2>&1 | tee "$LOG_FILE"
         
         STATUS=${PIPESTATUS[0]}

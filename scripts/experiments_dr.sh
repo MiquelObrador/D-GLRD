@@ -1,14 +1,14 @@
 #!/bin/bash
 
 # Define the experiment details
-EXP_TYPE="final_results"
+EXP_TYPE="final_results_dr"
 EXP_NAME="llama-7b-dr" # Choose a name for this specific experiment run
 
 # Define the model to evaluate
 MODEL="huggyllama/llama-7b"
 
 # Define the compression ratios to experiment with
-RATIOS=(0.4 0.6 0.8)
+RATIOS=(0.8)
 
 # Define the sequence lengths to experiment with
 SEQLENS=(2048)
@@ -29,20 +29,7 @@ echo "Target Ratios: ${RATIOS[*]}"
 echo "Sequence Lengths: ${SEQLENS[*]}"
 echo "Experiment Directory: $EXP_DIR"
 echo "========================================"
-
 for ratio in "${RATIOS[@]}"; do
-    # Select the dynamic ranks file based on ratio
-    if [ "$ratio" == "0.4" ]; then
-        DYNAMIC_RANKS="dobi_ranks/Diff-Noremapping-0.4_wikitext2_2048_0806-15:18:12/best_gamma.json"
-    elif [ "$ratio" == "0.6" ]; then
-        DYNAMIC_RANKS="dobi_ranks/Diff-Noremapping-0.6_wikitext2_2048_0728-16:53:24/best_gamma.json"
-    elif [ "$ratio" == "0.8" ]; then
-        DYNAMIC_RANKS="dobi_ranks/Diff-Noremapping-0.8_wikitext2_2048_0810-05:20:26/best_gamma.json"
-    else
-        echo "Warning: No dynamic rank file for ratio $ratio. Skipping..."
-        continue
-    fi
-
     for seqlen in "${SEQLENS[@]}"; do
         
         # Determine number of samples based on sequence length
@@ -76,7 +63,7 @@ for ratio in "${RATIOS[@]}"; do
             --calib-samples "$samples" \
             --output-dir-base "$EXP_DIR" \
             --eval-output-dir "$EVAL_DIR" \
-            --dynamic-ranks "$DYNAMIC_RANKS" \
+            --dynamic-ranks "dynamic_ranks_0.8.json" \
             2>&1 | tee "$LOG_FILE"
         
         STATUS=${PIPESTATUS[0]}

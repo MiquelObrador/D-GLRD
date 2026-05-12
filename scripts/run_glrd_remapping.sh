@@ -38,7 +38,6 @@ while [[ "$#" -gt 0 ]]; do
         --loss-mse-type) LOSS_MSE_TYPE="$2"; shift ;;
         --loss-cos-type) LOSS_COS_TYPE="$2"; shift ;;
         --dynamic-ranks) DYNAMIC_RANKS="$2"; shift ;;
-        --use-heuristic) USE_HEURISTIC="true"; ;;
         --no-joint-qkv) NO_JOINT_QKV="true"; ;;
         -h|--help) 
             echo "Usage: $0 [options]"
@@ -118,7 +117,6 @@ python GLRD_remapping.py \
     --loss-mse-type "$LOSS_MSE_TYPE" \
     --loss-cos-type "$LOSS_COS_TYPE" \
     ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"} \
-    ${USE_HEURISTIC:+--use-heuristic} \
     ${NO_JOINT_QKV:+--no-joint-qkv} > "$LOG_FILE"
 
 echo "GLRD execution completed."

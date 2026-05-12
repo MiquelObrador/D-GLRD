@@ -47,7 +47,6 @@ parser.set_defaults(joint_qkv=True)
 
 rank_group = parser.add_mutually_exclusive_group()
 rank_group.add_argument('--dynamic-ranks', type=str, default=None, help='Path to a JSON file containing dynamic exact low-ranks for each layer.')
-rank_group.add_argument('--use-heuristic', action='store_true', help='Use heuristic rank prediction instead of constant rank')
 
 args = parser.parse_args()
 
@@ -185,45 +184,6 @@ transformer_layers[0] = original_layer_0
 model.to('cpu')
 torch.cuda.empty_cache()
 
-# --- PRE-COMPUTE AND NORMALIZE HEURISTIC RANKS ---
-if args.use_heuristic:
-    print("Normalizing heuristic ranks globally to hit exact target ratio...")
-    total_target_params = 0
-    total_raw_heuristic_params = 0
-    raw_ranks = {}
-    
-    total_layers = len(transformer_layers)
-    for layer_idx, layer in enumerate(transformer_layers):
-        layer_name = f"{layer_prefix}.{layer_idx}"
-        for sub_name, module in layer.named_modules():
-            if isinstance(module, nn.Linear):
-                full_name = f"{layer_name}.{sub_name}"
-                in_f, out_f = module.in_features, module.out_features
-                
-                # Original target budget for this layer (what SVD would ideally consume)
-                target_params = (in_f * out_f * args.ratio)
-                total_target_params += target_params
-                
-                # Raw heuristic parameter cost
-                base_rank = get_dobi_truncate(in_f, out_f, args.ratio)
-                proj_type = sub_name.split('.')[-1]
-                raw_rank = predict_rank(layer_idx, proj_type, base_rank, total_layers)
-                
-                raw_ranks[full_name] = {'rank': raw_rank, 'in_f': in_f, 'out_f': out_f}
-                total_raw_heuristic_params += raw_rank * (in_f + out_f)
-    
-    # Correction scalar
-    normalization_factor = total_target_params / total_raw_heuristic_params if total_raw_heuristic_params > 0 else 1.0
-    
-    # Pass 2: Normalize and store
-    normalized_heuristic_ranks = {}
-    for full_name, info in raw_ranks.items():
-        adjusted_rank = max(1, int(round(info['rank'] * normalization_factor)))
-        # Ensure it doesn't exceed matrix dimensions
-        adjusted_rank = min(adjusted_rank, min(info['in_f'], info['out_f']))
-        normalized_heuristic_ranks[full_name] = adjusted_rank
-    
-    print(f"Heuristic normalization factor: {normalization_factor:.4f}")
 
 # 2. Iterate layer by layer
 for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Transformer layers | Joint QKV: {args.joint_qkv}")):
@@ -379,10 +339,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             
             out_features, in_features = W.shape
             
-            if args.use_heuristic:
-                low_rank = normalized_heuristic_ranks[full_name]
-            else:
-                low_rank = resolve_dynamic_rank(full_name, in_features, out_features, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+            low_rank = resolve_dynamic_rank(full_name, in_features, out_features, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
                 
             print(f"Compressing {full_name} | Dims: ({out_features}, {in_features}) | Low rank: {low_rank}")
             
@@ -570,10 +527,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 out_f, in_f = W.shape
                 
                 full_mod_name = f"{layer_name}.{name}"
-                if getattr(args, 'use_heuristic', False):
-                    lr = normalized_heuristic_ranks[full_mod_name]
-                else:
-                    lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+                lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
                     
                 print(f"Compressing {full_mod_name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W, full_matrices=False)
@@ -795,12 +749,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
 
             def create_svd(W_part, b_part):
                 out_f, in_f = W_part.shape
-                if getattr(args, 'use_heuristic', False):
-                    lr_orig = normalized_heuristic_ranks.get(full_name, get_dobi_truncate(in_f, out_f * 3, args.ratio))
-                    lr = max(1, lr_orig * 2 // 3)
-                else:
-                    lr_orig = resolve_dynamic_rank(full_name, in_f, out_f * 3, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
-                    lr = max(1, lr_orig * 2 // 3)
+                lr_orig = resolve_dynamic_rank(full_name, in_f, out_f * 3, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+                lr = max(1, lr_orig * 2 // 3)
                     
                 U, S, VT = torch.linalg.svd(W_part, full_matrices=False)
                 s_sqrt = torch.diag(torch.sqrt(S))
@@ -992,12 +942,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
 
             def create_svd_layer_from_W(W_part, b_part, part_name):
                 out_f, in_f = W_part.shape
-                if getattr(args, 'use_heuristic', False):
-                    lr_orig = normalized_heuristic_ranks.get(full_qkv, get_dobi_truncate(in_f, out_f * 3, args.ratio))
-                    lr = max(1, lr_orig * 2 // 3)
-                else:
-                    lr_orig = resolve_dynamic_rank(full_qkv, in_f, out_f * 3, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
-                    lr = max(1, lr_orig * 2 // 3)
+                lr_orig = resolve_dynamic_rank(full_qkv, in_f, out_f * 3, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+                lr = max(1, lr_orig * 2 // 3)
                     
                 print(f"Compressing {full_qkv} part {part_name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W_part, full_matrices=False)
@@ -1227,14 +1173,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 mod_fused.to(DEVICE).float()
                 out_f, in_f = W_half.shape
                 full_half_name = f"{full_fused}.{half_name}"
-                if getattr(args, 'use_heuristic', False):
-                    # heuristic rank was computed for the full fused layer;
-                    # each half has half the output dims → use half the rank
-                    lr_full = normalized_heuristic_ranks.get(full_fused, get_dobi_truncate(in_f, out_f * 2, args.ratio))
-                    lr = max(1, lr_full // 2)
-                else:
-                    lr_full = resolve_dynamic_rank(full_fused, in_f, out_f * 2, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
-                    lr = max(1, lr_full // 2)
+                lr_full = resolve_dynamic_rank(full_fused, in_f, out_f * 2, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+                lr = max(1, lr_full // 2)
                 print(f"Compressing {full_fused} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W_half, full_matrices=False)
                 s_sqrt = torch.diag(torch.sqrt(S))
@@ -1440,10 +1380,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 out_f, in_f = W.shape
                 
                 full_mod_name = f"{layer_name}.{name}"
-                if getattr(args, 'use_heuristic', False):
-                    lr = normalized_heuristic_ranks[full_mod_name]
-                else:
-                    lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+                lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
                     
                 print(f"Compressing {full_mod_name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W, full_matrices=False)

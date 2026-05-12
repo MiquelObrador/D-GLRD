@@ -216,34 +216,16 @@ def resolve_dynamic_rank(name, in_features, out_features, dynamic_ranks, default
     if dynamic_ranks is None:
         dynamic_ranks = {}
 
-    def calc_rank_from_gamma(gamma):
-        m, n = out_features, in_features
-        cut = min(n, m) / seqlen
-        if cut > 1:
-            return min(m, n, max(1, cut * math.ceil(gamma)))
-        else:
-            return min(m, n, max(1, math.ceil(gamma)))
-        
-    # Check if the dict is dobi-style (contains gamma values floats) or direct rank values (integers), 
-    # if it's dobi-style, we need to convert gamma to rank using the formula derived from the paper's method section. 
-    # If it's direct rank values, we can use them as is (after ensuring they are integers and within bounds).
-
-    def parse_dynamic_val(val):
-        if isinstance(val, float) or (isinstance(val, str) and '.' in str(val)):
-            return calc_rank_from_gamma(float(val))
-        else:
-            return int(val)
-
     # Exact match
     if name in dynamic_ranks and dynamic_ranks[name] is not None:
-        rank = parse_dynamic_val(dynamic_ranks[name])
+        rank = int(dynamic_ranks[name])
     else:
         # Try suffix matches (prefer the shortest matching suffix)
         for k, v in dynamic_ranks.items():
             if v is None:
                 continue
             if k.endswith(name) or name.endswith(k):
-                rank = parse_dynamic_val(v)
+                rank = int(v)
                 break
 
     if rank is None:
@@ -254,15 +236,7 @@ def resolve_dynamic_rank(name, in_features, out_features, dynamic_ranks, default
             rank = get_truncate(in_features, out_features, default_ratio)
         
     # Sanitize and bound check
-    try:
-        rank = int(rank)
-    except Exception:
-        if fallback_type == 'dobi':
-            rank = int(get_dobi_truncate(in_features, out_features, default_ratio))
-        else:
-            rank = int(get_truncate(in_features, out_features, default_ratio))
-        
-    rank = max(1, min(rank, max_rank))
+    rank = max(1, min(int(rank), max_rank))
     return rank
 
 def get_truncate(in_features, out_features, ratio, rank_step=32):
@@ -282,52 +256,3 @@ def get_unique_path(path: str) -> str:
         counter += 1
         new_path = f"{base}_{counter}{ext}"
     return new_path
-
-def predict_rank(layer_idx, proj_type, base_rank, total_layers=32):
-    """
-    Predicts the heuristic rank for a specific matrix layer and type.
-    
-    Args:
-        layer_idx (int): The current layer index (e.g., 0 to 31).
-        proj_type (str): The projection type (e.g., 'q_proj', 'v_proj').
-        base_rank (int): The uniform baseline rank for this target ratio.
-        total_layers (int): The total number of layers in the model.
-        
-    Returns:
-        int: The heuristically predicted low rank.
-    """
-    
-    # 1. Base Multipliers (Derived from the Bar Chart Averages)
-    base_multipliers = {
-    "q_proj": 0.6665122122936266,
-    "k_proj": 0.6020142083864071,
-    "v_proj": 1.3964435284633836,
-    "o_proj": 0.770997718350368,
-    "gate_proj": 1.0639712570728022,
-    "up_proj": 1.155618415370818,
-    "down_proj": 1.344442660062595
-}
-    
-    # Default to 1.0 (uniform) if projection type is unknown
-    base_scalar = base_multipliers.get(proj_type, 1.0)
-    
-    # 2. Depth Modulation (Derived from the Line Chart trends)
-    # Normalize depth to range [-1, 1] to easily center parabolas at the middle layer
-    normalized_depth = (layer_idx - (total_layers / 2)) / (total_layers / 2)
-    depth_modifier = 1.0 
-    
-    if proj_type == 'v_proj':
-        # Inverted U-shape: Penalize the edges, boost the middle layers
-        # Example empirical fit: y = 1.0 - 0.3 * x^2
-        depth_modifier = 1.0 - 0.3 * (normalized_depth ** 2)
-        
-    elif proj_type == 'o_proj':
-        # U-shape: Boost the edges (relative to average), heavily penalize the middle
-        # Example empirical fit: y = 1.0 + 0.5 * x^2
-        depth_modifier = 1.0 + 0.5 * (normalized_depth ** 2)
-
-    # 3. Calculate Final Rank
-    heuristic_rank = int(base_rank * base_scalar * depth_modifier)
-    
-    # Ensure rank is at least 1
-    return max(1, heuristic_rank)
