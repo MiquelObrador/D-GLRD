@@ -238,12 +238,12 @@ class DobiSVDLinearLayer(nn.Module):
             self.register_parameter("tuple_info_tensor", None)
 
         del self.u_parameter, self.vt_parameter
-    
+
 class FastHybridLoss(nn.Module):
     def __init__(self, alpha=0.5, weights=None, base_loss="mse", huber_delta=1.0):
         super(FastHybridLoss, self).__init__()
         self.alpha = alpha
-        self.weights = weights # Channel importance weights
+        self.weights = weights  # Channel importance weights
         self.base_loss = base_loss
         self.huber_delta = huber_delta
         self.cosine_loss = nn.CosineSimilarity(dim=-1, eps=1e-8)
@@ -251,7 +251,7 @@ class FastHybridLoss(nn.Module):
     def forward(self, inputs: torch.Tensor, target: torch.Tensor, target_mag_weights: torch.Tensor, target_scale: torch.Tensor) -> torch.Tensor:
         # 1. Directional Error
         cos_sim = self.cosine_loss(inputs, target)
-        directional_error = 1.0 - cos_sim 
+        directional_error = 1.0 - cos_sim
         weighted_directional_error = (directional_error * target_mag_weights).mean()
 
         # 2. Scale-Invariant Base Loss (MSE or Huber)
@@ -259,16 +259,15 @@ class FastHybridLoss(nn.Module):
             diff_abs = torch.abs(inputs - target)
             diff = torch.where(diff_abs < self.huber_delta, 0.5 * (diff_abs ** 2), self.huber_delta * (diff_abs - 0.5 * self.huber_delta))
         else:
-            diff = (inputs - target) ** 2  
-            
+            diff = (inputs - target) ** 2
+
         if self.weights is not None:
             diff = diff * self.weights
-        
+
         normalized_base_loss = diff.mean() / target_scale
 
         return self.alpha * normalized_base_loss + (1.0 - self.alpha) * weighted_directional_error
-
-
+    
 class SplitSVD_QKV(nn.Module):
     def __init__(self, svd_q, svd_k, svd_v, num_heads, head_size):
         super().__init__()

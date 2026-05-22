@@ -12,7 +12,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers.activations import ACT2FN
 from transformers.models.llama.modeling_llama import apply_rotary_pos_emb
 from utils.utils import (replace_module_by_name, get_calib_train_data,
-                   get_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device, resolve_dynamic_rank, predict_rank)
+                   get_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device, resolve_dynamic_rank)
 from modules.modules import SVDLinearLayer, FastHybridLoss, Catcher, SplitSVD_QKV, FusedSVD_GateUp
 from tqdm import tqdm
 import os

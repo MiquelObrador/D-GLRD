@@ -41,7 +41,19 @@ def main():
     parser.add_argument('--output-file', type=str, default="dynamic_ranks_scipy.json")
     parser.add_argument('--whitening-cache', type=str, default=None, help="Path to save/load the whitened singular values cache (e.g. llama7b-whitened.pt)")
     parser.add_argument('--dobi', action='store_true', help="Use Dobi-SVD constraints and map ranks to dynamic ratios")
+    parser.add_argument('--lb', type=float, default=0.0, help="Lower bound multiplier for ranks (default: 0.0 from grid search)")
+    parser.add_argument('--ub', type=float, default=1.0, help="Upper bound multiplier for ranks (default: 1.0 from grid search)")
+    parser.add_argument('--bounds', type=float, nargs=2, help="Set both lower and upper bound multipliers (e.g., --bounds 0.05 1.0)")
+    parser.add_argument('--init', type=str, default="proportional", choices=['proportional', 'mean', 'lower', 'upper', 'random'], help="Initialization strategy for the solver (default: upper from grid search)")
+    parser.add_argument('--target-hetero', type=float, default=None, help="Target maximum heterogeneity (std dev of rank ratios). E.g., 0.1")
     args = parser.parse_args()
+
+    if args.bounds:
+        args.lb, args.ub = sorted(args.bounds)
+    
+    if args.lb > args.ub:
+        print(f"Warning: lb ({args.lb}) is greater than ub ({args.ub}). Swapping them.")
+        args.lb, args.ub = args.ub, args.lb
 
     DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -208,17 +220,42 @@ def main():
     # Objective: Maximize total energy -> minimize negative total energy
     def objective(k):
         return -np.sum([splines[i](k[i]) for i in range(len(k))])
+    
+    # Jacobian of the objective: array of exact derivatives
+    def objective_jac(k):
+        # CubicSpline(x, y)(k, nu=1) returns the first derivative
+        return np.array([-splines[i](k[i], nu=1) for i in range(len(k))])
         
     # Constraint: sum(k_l * param_costs) <= target_params
     def constraint_func(k):
         return target_params - np.sum(k * param_costs)
+
+    # Jacobian of the constraint: -param_costs
+    def constraint_jac(k):
+        return -np.array(param_costs)
         
-    constraints = [{'type': 'ineq', 'fun': constraint_func}]
+    constraints = [{'type': 'ineq', 'fun': constraint_func, 'jac': constraint_jac}]
+
+    if args.target_hetero is not None:
+        def hetero_constraint_func(k):
+            ratios = k / np.array(max_ranks)
+            return args.target_hetero - np.std(ratios)
+            
+        def hetero_constraint_jac(k):
+            m = np.array(max_ranks)
+            x = k / m
+            N = len(x)
+            mean_x = np.mean(x)
+            std_x = np.std(x)
+            if std_x < 1e-8:
+                return np.zeros_like(k)
+            jac_x = (x - mean_x) / (N * std_x)
+            return -jac_x / m
+            
+        constraints.append({'type': 'ineq', 'fun': hetero_constraint_func, 'jac': hetero_constraint_jac})
     
-    # Bounds: 20% to 80% of actual_max_rank
-    bounds = [(max(1.0, 0.2 * mr), max(1.0, 0.8 * mr)) for mr in max_ranks]
-    # No bounds, let the solver find the optimal ranks
-    # bounds = [(0.1, mr) for mr in max_ranks]
+    # Bounds: defined by lb and ub multipliers
+    bounds = [(max(1.0, args.lb * mr), max(1.0, args.ub * mr)) for mr in max_ranks]
     
     # Pre-check feasibility of bounds
     min_cost = np.sum([b[0] * c for b, c in zip(bounds, param_costs)])
@@ -231,16 +268,31 @@ def main():
         print(f"Warning: Target params ({target_params}) is greater than maximum possible cost ({max_cost:.0f}). Relaxing upper bounds.")
         bounds = [(b[0], mr) for b, mr in zip(bounds, max_ranks)]
 
-    # Initial guess: proportional allocation based on cost to meet target exactly
-    initial_sum = np.sum([np.mean(b) * c for b, c in zip(bounds, param_costs)])
-    scale = min(1.0, target_params / initial_sum) if initial_sum > 0 else 1.0
-    k0 = np.array([np.clip(np.mean(b) * scale, b[0], b[1]) for b in bounds])
+    # Initial guess based on selected strategy
+    if args.init == 'proportional':
+        initial_sum = np.sum([np.mean(b) * c for b, c in zip(bounds, param_costs)])
+        scale = min(1.0, target_params / initial_sum) if initial_sum > 0 else 1.0
+        k0 = np.array([np.clip(np.mean(b) * scale, b[0], b[1]) for b in bounds])
+    elif args.init == 'mean':
+        k0 = np.array([np.mean(b) for b in bounds])
+    elif args.init == 'lower':
+        k0 = np.array([b[0] for b in bounds])
+    elif args.init == 'upper':
+        k0 = np.array([b[1] for b in bounds])
+    elif args.init == 'random':
+        k0 = np.array([np.random.uniform(b[0], b[1]) for b in bounds])
+    else:
+        # Default to proportional
+        initial_sum = np.sum([np.mean(b) * c for b, c in zip(bounds, param_costs)])
+        scale = min(1.0, target_params / initial_sum) if initial_sum > 0 else 1.0
+        k0 = np.array([np.clip(np.mean(b) * scale, b[0], b[1]) for b in bounds])
 
     # Optimize!
     result = minimize(
         objective, 
         k0, 
         method='SLSQP', 
+        jac=objective_jac,
         bounds=bounds, 
         constraints=constraints,
         options={'disp': True, 'maxiter': 1000}
@@ -307,10 +359,32 @@ def main():
             ratio = r / min(in_f, out_f)
             dynamic_ranks[name] = round(ratio, 6)
             
-    print(f"Saving dynamic ranks to {args.output_file}")
+    # Calculate and print heterogeneity
+    final_ratios = []
+    for i, name in enumerate(names):
+        r = dynamic_ranks[name]
+        if args.dobi:
+            final_ratios.append(r) # already a ratio
+        else:
+            final_ratios.append(r / max_ranks[i])
     
+    hetero = np.std(final_ratios)
+    print(f"Rank Heterogeneity (Std Dev of ratios): {hetero:.6f}")
+
+    output_data = {
+        "_metadata": {
+            "lb": args.lb,
+            "ub": args.ub,
+            "init": args.init,
+            "target_ratio": args.ratio,
+            "energy": float(-result.fun) if result.success else None,
+            "heterogeneity": float(hetero)
+        }
+    }
+    output_data.update(dynamic_ranks)
+
     with open(args.output_file, 'w') as f:
-        json.dump(dynamic_ranks, f, indent=4)
+        json.dump(output_data, f, indent=4)
 
 if __name__ == "__main__":
     main()
