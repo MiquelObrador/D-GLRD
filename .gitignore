@@ -17,7 +17,6 @@ ENV/
 .DS_Store
 
 # Project specific directories (data, cache, and results)
-datasets/
 cache/
 layer_cache/
 
