@@ -216,17 +216,24 @@ def resolve_dynamic_rank(name, in_features, out_features, dynamic_ranks, default
     if dynamic_ranks is None:
         dynamic_ranks = {}
 
+    val = None
     # Exact match
     if name in dynamic_ranks and dynamic_ranks[name] is not None:
-        rank = int(dynamic_ranks[name])
+        val = dynamic_ranks[name]
     else:
         # Try suffix matches (prefer the shortest matching suffix)
         for k, v in dynamic_ranks.items():
             if v is None:
                 continue
             if k.endswith(name) or name.endswith(k):
-                rank = int(v)
+                val = v
                 break
+                
+    if val is not None:
+        if fallback_type == 'dobi' and isinstance(val, float) and val <= 1.0:
+            rank = get_dobi_truncate(in_features, out_features, val)
+        else:
+            rank = int(val)
 
     if rank is None:
         # Fallback to existing heuristic
