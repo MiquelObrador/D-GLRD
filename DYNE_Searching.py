@@ -44,7 +44,8 @@ def main():
     parser.add_argument('--lb', type=float, default=0.0, help="Lower bound multiplier for ranks (default: 0.0 from grid search)")
     parser.add_argument('--ub', type=float, default=1.0, help="Upper bound multiplier for ranks (default: 1.0 from grid search)")
     parser.add_argument('--bounds', type=float, nargs=2, help="Set both lower and upper bound multipliers (e.g., --bounds 0.05 1.0)")
-    parser.add_argument('--init', type=str, default="proportional", choices=['proportional', 'mean', 'lower', 'upper', 'random'], help="Initialization strategy for the solver (default: upper from grid search)")
+    parser.add_argument('--rank-step', type=int, default=32, help="Step size for rank hardware alignment (default: 32)")
+    parser.add_argument('--init', type=str, default="lower", choices=['proportional', 'mean', 'lower', 'upper', 'random', 'uniform'], help="Initialization strategy for the solver (default: lower to avoid flat gradients)")
     parser.add_argument('--target-hetero', type=float, default=None, help="Target maximum heterogeneity (std dev of rank ratios). E.g., 0.1")
     args = parser.parse_args()
 
@@ -228,11 +229,11 @@ def main():
         
     # Constraint: sum(k_l * param_costs) <= target_params
     def constraint_func(k):
-        return target_params - np.sum(k * param_costs)
+        return 1.0 - np.sum(k * param_costs) / target_params
 
     # Jacobian of the constraint: -param_costs
     def constraint_jac(k):
-        return -np.array(param_costs)
+        return -np.array(param_costs) / target_params
         
     constraints = [{'type': 'ineq', 'fun': constraint_func, 'jac': constraint_jac}]
 
@@ -273,14 +274,22 @@ def main():
         initial_sum = np.sum([np.mean(b) * c for b, c in zip(bounds, param_costs)])
         scale = min(1.0, target_params / initial_sum) if initial_sum > 0 else 1.0
         k0 = np.array([np.clip(np.mean(b) * scale, b[0], b[1]) for b in bounds])
+        noise = np.random.uniform(-1e-4, 1e-4, size=len(k0)) * k0
+        k0 = np.clip(k0 + noise, [b[0] for b in bounds], [b[1] for b in bounds])
     elif args.init == 'mean':
         k0 = np.array([np.mean(b) for b in bounds])
+        noise = np.random.uniform(-1e-4, 1e-4, size=len(k0)) * k0
+        k0 = np.clip(k0 + noise, [b[0] for b in bounds], [b[1] for b in bounds])
     elif args.init == 'lower':
         k0 = np.array([b[0] for b in bounds])
     elif args.init == 'upper':
         k0 = np.array([b[1] for b in bounds])
     elif args.init == 'random':
         k0 = np.array([np.random.uniform(b[0], b[1]) for b in bounds])
+    elif args.init == 'uniform':
+        # Start at exactly the target ratio for all layers
+        k0 = np.array([args.ratio * mr for mr in max_ranks])
+        k0 = np.clip(k0, [b[0] for b in bounds], [b[1] for b in bounds])
     else:
         # Default to proportional
         initial_sum = np.sum([np.mean(b) * c for b, c in zip(bounds, param_costs)])
@@ -303,70 +312,93 @@ def main():
     
     optimized_k = result.x
     
-    # Step 5: Target Rank Extraction
+    # Step 5: Target Rank Extraction (Greedy Rounding)
     print("\nStep 5: Target Rank Extraction (Greedy Rounding)")
     dynamic_ranks = {}
     extracted_params = 0
     
     for i, name in enumerate(names):
-        final_rank = int(round(optimized_k[i]))
+        # Round initially to nearest rank_step, but keep it within bounds and at least 1
+        r_step = args.rank_step
+        final_rank = int(round(optimized_k[i] / r_step)) * r_step
+        
+        if final_rank < r_step:
+            final_rank = max(1, int(round(optimized_k[i])))
+            
         final_rank = max(1, min(final_rank, max_ranks[i]))
         dynamic_ranks[name] = final_rank
         extracted_params += final_rank * param_costs[i]
 
     # Greedy adjustment to tightly match target_params
     diff = extracted_params - target_params
+    
+    # Precompute current gains and losses
+    current_losses = np.full(len(names), np.inf)
+    current_gains = np.full(len(names), -np.inf)
+    
+    for i in range(len(names)):
+        r = dynamic_ranks[names[i]]
+        if r > bounds[i][0]:
+            current_losses[i] = (splines[i](r) - splines[i](r - 1)) / param_costs[i]
+        if r < max_ranks[i]:
+            current_gains[i] = (splines[i](r + 1) - splines[i](r)) / param_costs[i]
+
     if diff > 0:
+        pbar = tqdm(total=diff, desc="Greedy Rounding (Decreasing)")
         while extracted_params > target_params:
-            min_energy_loss = float('inf')
-            best_idx = -1
-            for i in range(len(names)):
-                r = dynamic_ranks[names[i]]
-                if r > bounds[i][0]: # strictly respect lower bound loosely
-                    loss = splines[i](r) - splines[i](r - 1)
-                    loss_per_cost = loss / param_costs[i]
-                    if loss_per_cost < min_energy_loss:
-                        min_energy_loss = loss_per_cost
-                        best_idx = i
-            if best_idx == -1: break
+            best_idx = np.argmin(current_losses)
+            if current_losses[best_idx] == np.inf:
+                break
+            
             dynamic_ranks[names[best_idx]] -= 1
             extracted_params -= param_costs[best_idx]
+            pbar.update(param_costs[best_idx])
+            
+            r = dynamic_ranks[names[best_idx]]
+            if r > bounds[best_idx][0]:
+                current_losses[best_idx] = (splines[best_idx](r) - splines[best_idx](r - 1)) / param_costs[best_idx]
+            else:
+                current_losses[best_idx] = np.inf
+                
+            if r < max_ranks[best_idx]:
+                current_gains[best_idx] = (splines[best_idx](r + 1) - splines[best_idx](r)) / param_costs[best_idx]
+            else:
+                current_gains[best_idx] = -np.inf
+        pbar.close()
     elif diff < 0:
+        pbar = tqdm(total=-diff, desc="Greedy Rounding (Increasing)")
         while True:
-            max_energy_gain = -1
-            best_idx = -1
-            for i in range(len(names)):
-                r = dynamic_ranks[names[i]]
-                if r < max_ranks[i] and (extracted_params + param_costs[i] <= target_params):
-                    gain = splines[i](r + 1) - splines[i](r)
-                    gain_per_cost = gain / param_costs[i]
-                    if gain_per_cost > max_energy_gain:
-                        max_energy_gain = gain_per_cost
-                        best_idx = i
-            if best_idx == -1: break
+            valid_mask = (extracted_params + np.array(param_costs)) <= target_params
+            valid_gains = np.where(valid_mask, current_gains, -np.inf)
+            
+            best_idx = np.argmax(valid_gains)
+            if valid_gains[best_idx] == -np.inf:
+                break
+                
             dynamic_ranks[names[best_idx]] += 1
             extracted_params += param_costs[best_idx]
+            pbar.update(param_costs[best_idx])
+            
+            r = dynamic_ranks[names[best_idx]]
+            if r > bounds[best_idx][0]:
+                current_losses[best_idx] = (splines[best_idx](r) - splines[best_idx](r - 1)) / param_costs[best_idx]
+            else:
+                current_losses[best_idx] = np.inf
+                
+            if r < max_ranks[best_idx]:
+                current_gains[best_idx] = (splines[best_idx](r + 1) - splines[best_idx](r)) / param_costs[best_idx]
+            else:
+                current_gains[best_idx] = -np.inf
+        pbar.close()
 
     print(f"Target Budget Params: {target_params}")
     print(f"Extracted Discrete Params: {extracted_params}")
     
-    if args.dobi:
-        print("Remapping dynamic ranks to ratios for DOBI...")
-        for name in names:
-            r = dynamic_ranks[name]
-            in_f = layer_metadata[name]['in_f']
-            out_f = layer_metadata[name]['out_f']
-            ratio = r / min(in_f, out_f)
-            dynamic_ranks[name] = round(ratio, 6)
-            
     # Calculate and print heterogeneity
     final_ratios = []
     for i, name in enumerate(names):
         r = dynamic_ranks[name]
-        if args.dobi:
-            final_ratios.append(r) # already a ratio
-        else:
-            final_ratios.append(r / max_ranks[i])
+        final_ratios.append(r / max_ranks[i])
     
     hetero = np.std(final_ratios)
     print(f"Rank Heterogeneity (Std Dev of ratios): {hetero:.6f}")
