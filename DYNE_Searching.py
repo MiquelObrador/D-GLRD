@@ -6,6 +6,7 @@ import json
 import os
 import copy
 import numpy as np
+import resource
 from tqdm import tqdm
 from transformers import AutoModelForCausalLM, AutoTokenizer
 from scipy.interpolate import CubicSpline
@@ -146,28 +147,41 @@ def main():
                     full_name = f"{layer_name}.{sub_name}"
                     W = module.weight.data.float().to(DEVICE)
                     out_f, in_f = W.shape
-                    
+
                     layer_metadata[full_name] = {'out_f': out_f, 'in_f': in_f}
                     total_original_params += (out_f * in_f)
-                    
-                    X = torch.cat(noisy_inputs[sub_name], dim=0).view(-1, in_f).float().to(DEVICE)
-                    
-                    # Second-order activation statistics for whitening
-                    H = torch.matmul(X.T, X) / X.shape[0]
-                    
-                    # Whitened weights
+
+                    # ── 1. Accumulate H on GPU chunk-by-chunk — never allocate full X ───
+                    H = torch.zeros(in_f, in_f, dtype=torch.float32, device=DEVICE)
+                    n_total = 0
+                    for x_chunk in noisy_inputs[sub_name]:
+                        x = x_chunk.view(-1, in_f).float().to(DEVICE)
+                        H.addmm_(x.T, x)
+                        n_total += x.shape[0]
+                        del x
+                    H /= n_total
+                    del noisy_inputs[sub_name]  # free activations immediately
+
+                    # ── 2. Eigendecomposition on GPU ─────────────────────────────────────
                     L, V = torch.linalg.eigh(H)
-                    L = torch.clamp(L, min=1e-8)
-                    H_half = V @ torch.diag(torch.sqrt(L)) @ V.T
-                    
-                    W_whitened = torch.matmul(W, H_half)
-                    
-                    # Initial SVD on whitened weights
-                    U, S, VT = torch.linalg.svd(W_whitened, full_matrices=False)
-                    
+                    del H
+                    L = torch.clamp(L, min=1e-8).sqrt_()  # in-place sqrt
+
+                    # ── 3. W_whitened step-by-step to avoid extra [out_f, in_f] copies ──
+                    WV = W @ V
+                    del W
+                    WV *= L.unsqueeze(0)   # in-place scale
+                    del L
+                    W_whitened = WV @ V.T
+                    del WV, V
+
+                    # ── 4. svdvals skips U and VT entirely ───────────────────────────────
+                    S = torch.linalg.svdvals(W_whitened)
+                    del W_whitened
+
                     singular_values_dict[full_name] = S.cpu()
-                    
-                    del W, X, H, L, V, H_half, W_whitened, U, S, VT
+                    del S
+                    torch.cuda.empty_cache()
 
             clean_hidden_states = next_clean_states
             layer.to('cpu')
@@ -403,6 +417,14 @@ def main():
     hetero = np.std(final_ratios)
     print(f"Rank Heterogeneity (Std Dev of ratios): {hetero:.6f}")
 
+    peak_vram_allocated = torch.cuda.max_memory_allocated() / (1024 ** 3) if torch.cuda.is_available() else 0.0
+    peak_vram_reserved = torch.cuda.max_memory_reserved() / (1024 ** 3) if torch.cuda.is_available() else 0.0
+    peak_cpu = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
+
+    print(f"Peak VRAM Allocated: {peak_vram_allocated:.3f} GB")
+    print(f"Peak VRAM Reserved: {peak_vram_reserved:.3f} GB")
+    print(f"Peak CPU RAM: {peak_cpu:.3f} GB")
+
     output_data = {
         "_metadata": {
             "lb": args.lb,
@@ -410,7 +432,10 @@ def main():
             "init": args.init,
             "target_ratio": args.ratio,
             "energy": float(-result.fun) if result.success else None,
-            "heterogeneity": float(hetero)
+            "heterogeneity": float(hetero),
+            "peak_vram_allocated_gb": float(peak_vram_allocated),
+            "peak_vram_reserved_gb": float(peak_vram_reserved),
+            "peak_cpu_ram_gb": float(peak_cpu)
         }
     }
     output_data.update(dynamic_ranks)
