@@ -2,7 +2,7 @@
 
 Official implementation of **D-GLRD**, a post-training SVD compression framework for large language models with explicit host-memory accounting.
 
-> **D-GLRD: Low-VRAM Low-Rank Compression of Large Language Models with Explicit Host-Memory Accounting**  
+> **D-GLRD: Low-VRAM Low-Rank Compression of Large Language Models via Layer-Isolated Gradient Refinement and Dynamic Rank Allocation**  
 > *Submitted to Neurocomputing*
 
 ## Overview
@@ -213,7 +213,7 @@ If you use D-GLRD in your research, please cite:
 
 ```bibtex
 @article{obrador2025dglrd,
-  title   = {D-GLRD: Low-VRAM Low-Rank Compression of Large Language Models with Explicit Host-Memory Accounting},
+  title   = {D-GLRD: Low-VRAM Low-Rank Compression of Large Language Models via Layer-Isolated Gradient Refinement and Dynamic Rank Allocation},
   author  = {Obrador-Reina, Miquel and Albiol, Alberto and Paredes, Roberto},
   journal = {Neurocomputing},
   year    = {2025},
