@@ -212,11 +212,11 @@ PPL ↓ on WikiText-2 (Wiki2), PTB, C4; zero-shot accuracy ↑; average accuracy
 If you use D-GLRD in your research, please cite:
 
 ```bibtex
-@article{obrador2025dglrd,
+@article{obrador2026dglrd,
   title   = {D-GLRD: Low-VRAM Low-Rank Compression of Large Language Models via Layer-Isolated Gradient Refinement and Dynamic Rank Allocation},
   author  = {Obrador-Reina, Miquel and Albiol, Alberto and Paredes, Roberto},
   journal = {Neurocomputing},
-  year    = {2025},
+  year    = {2026},
   note    = {Under review}
 }
 ```
