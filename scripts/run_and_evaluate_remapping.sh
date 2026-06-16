@@ -43,7 +43,7 @@ while [[ "$#" -gt 0 ]]; do
         --no-joint-qkv) NO_JOINT_QKV="true"; ;;
         -h|--help) 
             echo "Usage: $0 [options]"
-            echo "Options include all flags from run_glrd_remapping.sh, plus:"
+            echo "Options include all flags from run_dglrd_remapping.sh, plus:"
             echo "  --eval-output-dir <path>     Directory for evaluation results (default: benchmark_results/evaluations)"
             exit 0
             ;;
@@ -59,7 +59,7 @@ echo "========================================"
 echo ">>> Step 1: Running GLRD Compression (Remapping)"
 echo "========================================"
 
-bash scripts/run_glrd_remapping.sh \
+bash scripts/run_dglrd_remapping.sh \
     --model-name "$MODEL_NAME" \
     --seqlen "$SEQLEN" \
     --ratio "$RATIO" \
@@ -79,9 +79,9 @@ bash scripts/run_glrd_remapping.sh \
     ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"} \
     ${NO_JOINT_QKV:+--no-joint-qkv}
 
-# Determine the name of the generated model file using the exact logic from GLRD_remapping.py
+# Determine the name of the generated model file using the exact logic from D_GLRD_remapping.py
 MODEL_BASENAME=$(basename "$MODEL_NAME")
-GENERATED_MODEL_PATH="${OUTPUT_DIR_BASE}/glrd_remapping_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}.pt"
+GENERATED_MODEL_PATH="${OUTPUT_DIR_BASE}/dglrd_remapping_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}.pt"
 
 echo ""
 echo "========================================"

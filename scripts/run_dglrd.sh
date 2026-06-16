@@ -68,7 +68,7 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 echo "========================================"
-echo "Running GLRD with the following config:"
+echo "Running D-GLRD with the following config:"
 echo "Model Name: $MODEL_NAME"
 echo "Sequence Length: $SEQLEN"
 echo "Ratio: $RATIO"
@@ -90,16 +90,16 @@ if [ -n "$DYNAMIC_RANKS" ]; then
 fi
 echo "========================================"
 
-# Change to the root so that GLRD.py is in the present working directory
+# Change to the root so that D_GLRD.py is in the present working directory
 cd "$(dirname "$0")/.."
 
 MODEL_BASENAME=$(basename "$MODEL_NAME")
 mkdir -p "$OUTPUT_DIR_BASE"
-LOG_FILE="${OUTPUT_DIR_BASE}/glrd_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}.log"
+LOG_FILE="${OUTPUT_DIR_BASE}/dglrd_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}.log"
 
 echo "Logging output to: $LOG_FILE"
 
-python GLRD.py \
+python D_GLRD.py \
     --model-name "$MODEL_NAME" \
     --seqlen "$SEQLEN" \
     --ratio "$RATIO" \
@@ -117,4 +117,4 @@ python GLRD.py \
     --loss-mse-type "$LOSS_MSE_TYPE" \
     --loss-cos-type "$LOSS_COS_TYPE" ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"} ${NO_JOINT_QKV:+--no-joint-qkv} > "$LOG_FILE"
 
-echo "GLRD execution completed."
+echo "D-GLRD execution completed."

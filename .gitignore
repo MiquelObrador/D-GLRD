@@ -12,13 +12,33 @@ ENV/
 
 # Jupyter Notebook
 .ipynb_checkpoints/
+notebooks/
 
 # OS generated files
 .DS_Store
 
+# IDE settings
+.vscode/
+
+# Logs
+*.log
+
 # Project specific directories (data, cache, and results)
 cache/
 layer_cache/
+datasets/
+results*/
+
+# Rank allocation outputs (JSON files at repo root)
+dynamic_ranks_*.json
+llama*.json
+opt*.json
+*.json
+!benchmark_results/**/*.json
+
+# Comparison method data
+dobi_ranks/
+benchmark_results/dyne/
 
 # Large model files / weights and outputs
 *.pt

@@ -59,7 +59,7 @@ echo "========================================"
 echo ">>> Step 1: Running GLRD Compression"
 echo "========================================"
 
-bash scripts/run_glrd.sh \
+bash scripts/run_dglrd.sh \
     --model-name "$MODEL_NAME" \
     --seqlen "$SEQLEN" \
     --ratio "$RATIO" \
@@ -79,9 +79,9 @@ bash scripts/run_glrd.sh \
     ${DYNAMIC_RANKS:+--dynamic-ranks "$DYNAMIC_RANKS"} \
     ${NO_JOINT_QKV:+--no-joint-qkv}
 
-# Determine the name of the generated model file using the exact logic from GLRD.py
+# Determine the name of the generated model file using the exact logic from D_GLRD.py
 MODEL_BASENAME=$(basename "$MODEL_NAME")
-GENERATED_MODEL_PATH="${OUTPUT_DIR_BASE}/glrd_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}.pt"
+GENERATED_MODEL_PATH="${OUTPUT_DIR_BASE}/dglrd_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}.pt"
 
 echo ""
 echo "========================================"

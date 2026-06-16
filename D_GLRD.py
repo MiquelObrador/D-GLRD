@@ -12,8 +12,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from transformers.activations import ACT2FN
 from transformers.models.llama.modeling_llama import apply_rotary_pos_emb
 from utils.utils import (replace_module_by_name, get_calib_train_data,
-                   get_dobi_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device, resolve_dynamic_rank)
-from modules.modules import DobiSVDLinearLayer, FastHybridLoss, Catcher, SplitSVD_QKV, FusedSVD_GateUp
+                   get_truncate, get_transformer_layers, move_kwargs_to_device, move_args_to_device, resolve_dynamic_rank)
+from modules.modules import SVDLinearLayer, FastHybridLoss, Catcher, SplitSVD_QKV, FusedSVD_GateUp
 from tqdm import tqdm
 import os
 import argparse
@@ -24,7 +24,7 @@ import ctypes
 import resource
 
 # --- Argument Parsing ---
-parser = argparse.ArgumentParser(description="Compress a Hugging Face model using Efficient GLRD.")
+parser = argparse.ArgumentParser(description="Compress a Hugging Face model using D-GLRD.")
 parser.add_argument('--model-name', type=str, default="huggyllama/llama-7b", help='Hugging Face model identifier')
 parser.add_argument('--seqlen', type=int, default=2048, help='Sequence length for the model')
 parser.add_argument('--ratio', type=float, default=0.6, help='Compression ratio target for SVD')
@@ -89,7 +89,7 @@ for p in model.parameters():
 og_num_params = sum(p.numel() for p in model.parameters())
 print(f"Number of parameters before compression: {og_num_params}")
 
-filename = f"glrd_remapping_{args.model_name.split('/')[-1]}_r{args.ratio}_g{args.gradient_epochs}_cb{args.calib_eff_batch_size}"
+filename = f"dglrd_{args.model_name.split('/')[-1]}_r{args.ratio}_g{args.gradient_epochs}_cb{args.calib_eff_batch_size}"
 save_path = f"{args.output_dir_base}/{filename}.pt"
 
 # Dynamically map activation function (Handles LLaMA's SwiGLU, ViT's GELU, OPT's ReLU seamlessly)
@@ -184,6 +184,7 @@ transformer_layers[0] = original_layer_0
 model.to('cpu')
 torch.cuda.empty_cache()
 
+# --- PASS 1: INTRA-LAYER CUMULATIVE ERROR ALLOCATION (CEARA) ---
 
 # 2. Iterate layer by layer
 for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Transformer layers | Joint QKV: {args.joint_qkv}")):
@@ -339,13 +340,13 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
             
             out_features, in_features = W.shape
             
-            low_rank = resolve_dynamic_rank(full_name, in_features, out_features, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+            low_rank = resolve_dynamic_rank(full_name, in_features, out_features, dynamic_ranks, args.ratio, args.seqlen)
                 
             print(f"Compressing {full_name} | Dims: ({out_features}, {in_features}) | Low rank: {low_rank}")
             
             U, S, VT = torch.linalg.svd(W, full_matrices=False)
             s_sqrt = torch.diag(torch.sqrt(S))
-            svd_layer = DobiSVDLinearLayer(
+            svd_layer = SVDLinearLayer(
                 vt_parameter=torch.matmul(s_sqrt[:low_rank, :low_rank], VT[:low_rank, :]),
                 u_parameter=torch.matmul(U[:, :low_rank], s_sqrt[:low_rank, :low_rank]),
                 bias=b,
@@ -425,8 +426,6 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                     epoch_loss += loss_accum
                 scheduler.step()
                 epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced_batches):.4f}"})
-            
-            svd_layer.pack()
             
             svd_layer.eval().bfloat16()
             replace_module_by_name(layer, relative_name, svd_layer)
@@ -527,12 +526,12 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 out_f, in_f = W.shape
                 
                 full_mod_name = f"{layer_name}.{name}"
-                lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+                lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen)
                     
                 print(f"Compressing {full_mod_name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W, full_matrices=False)
                 s_sqrt = torch.diag(torch.sqrt(S))
-                return DobiSVDLinearLayer(
+                return SVDLinearLayer(
                     vt_parameter=torch.matmul(s_sqrt[:lr, :lr], VT[:lr, :]),
                     u_parameter=torch.matmul(U[:, :lr], s_sqrt[:lr, :lr]), bias=b
                 ).to(DEVICE).train()
@@ -653,12 +652,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 scheduler.step()
                 epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})
             
-            svd_q.pack()
-            
             svd_q.eval().bfloat16()
-            svd_k.pack()
             svd_k.eval().bfloat16()
-            svd_v.pack()
             svd_v.eval().bfloat16()
             replace_module_by_name(layer, name_q, svd_q)
             replace_module_by_name(layer, name_k, svd_k)
@@ -749,12 +744,12 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
 
             def create_svd(W_part, b_part):
                 out_f, in_f = W_part.shape
-                lr_orig = resolve_dynamic_rank(full_name, in_f, out_f * 3, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+                lr_orig = resolve_dynamic_rank(full_name, in_f, out_f * 3, dynamic_ranks, args.ratio, args.seqlen)
                 lr = max(1, lr_orig * 2 // 3)
                     
                 U, S, VT = torch.linalg.svd(W_part, full_matrices=False)
                 s_sqrt = torch.diag(torch.sqrt(S))
-                return DobiSVDLinearLayer(
+                return SVDLinearLayer(
                     vt_parameter=torch.matmul(s_sqrt[:lr, :lr], VT[:lr, :]),
                     u_parameter=torch.matmul(U[:, :lr], s_sqrt[:lr, :lr]),
                     bias=b_part,
@@ -849,12 +844,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 scheduler.step()
                 epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})
 
-            svd_q.pack()
-
             svd_q.eval().bfloat16()
-            svd_k.pack()
             svd_k.eval().bfloat16()
-            svd_v.pack()
             svd_v.eval().bfloat16()
 
             split_qkv_module = SplitSVD_QKV(svd_q, svd_k, svd_v, num_heads, head_size).to(DEVICE)
@@ -942,13 +933,13 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
 
             def create_svd_layer_from_W(W_part, b_part, part_name):
                 out_f, in_f = W_part.shape
-                lr_orig = resolve_dynamic_rank(full_qkv, in_f, out_f * 3, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+                lr_orig = resolve_dynamic_rank(full_qkv, in_f, out_f * 3, dynamic_ranks, args.ratio, args.seqlen)
                 lr = max(1, lr_orig * 2 // 3)
                     
                 print(f"Compressing {full_qkv} part {part_name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W_part, full_matrices=False)
                 s_sqrt = torch.diag(torch.sqrt(S))
-                return DobiSVDLinearLayer(
+                return SVDLinearLayer(
                     vt_parameter=torch.matmul(s_sqrt[:lr, :lr], VT[:lr, :]),
                     u_parameter=torch.matmul(U[:, :lr], s_sqrt[:lr, :lr]), bias=b_part
                 ).to(DEVICE).train()
@@ -1075,12 +1066,8 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 scheduler.step()
                 epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})
             
-            svd_q.pack()
-            
             svd_q.eval().bfloat16()
-            svd_k.pack()
             svd_k.eval().bfloat16()
-            svd_v.pack()
             svd_v.eval().bfloat16()
             
             svd_layer = SplitSVD_QKV(svd_q, svd_k, svd_v, num_heads, head_dim)
@@ -1173,12 +1160,12 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 mod_fused.to(DEVICE).float()
                 out_f, in_f = W_half.shape
                 full_half_name = f"{full_fused}.{half_name}"
-                lr_full = resolve_dynamic_rank(full_fused, in_f, out_f * 2, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+                lr_full = resolve_dynamic_rank(full_fused, in_f, out_f * 2, dynamic_ranks, args.ratio, args.seqlen)
                 lr = max(1, lr_full // 2)
                 print(f"Compressing {full_fused} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W_half, full_matrices=False)
                 s_sqrt = torch.diag(torch.sqrt(S))
-                return DobiSVDLinearLayer(
+                return SVDLinearLayer(
                     vt_parameter=torch.matmul(s_sqrt[:lr, :lr], VT[:lr, :]),
                     u_parameter=torch.matmul(U[:, :lr], s_sqrt[:lr, :lr]),
                     bias=b_half,
@@ -1276,10 +1263,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 scheduler.step()
                 epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})
 
-            svd_gate.pack()
-
             svd_gate.eval().bfloat16()
-            svd_up.pack()
             svd_up.eval().bfloat16()
             fused_module = FusedSVD_GateUp(svd_gate, svd_up).to(DEVICE)
             replace_module_by_name(layer, name_fused, fused_module)
@@ -1380,12 +1364,12 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 out_f, in_f = W.shape
                 
                 full_mod_name = f"{layer_name}.{name}"
-                lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen, fallback_type='dobi')
+                lr = resolve_dynamic_rank(full_mod_name, in_f, out_f, dynamic_ranks, args.ratio, args.seqlen)
                     
                 print(f"Compressing {full_mod_name} | Dims: ({out_f}, {in_f}) | Low rank: {lr}")
                 U, S, VT = torch.linalg.svd(W, full_matrices=False)
                 s_sqrt = torch.diag(torch.sqrt(S))
-                return DobiSVDLinearLayer(
+                return SVDLinearLayer(
                     vt_parameter=torch.matmul(s_sqrt[:lr, :lr], VT[:lr, :]),
                     u_parameter=torch.matmul(U[:, :lr], s_sqrt[:lr, :lr]), bias=b
                 ).to(DEVICE).train()
@@ -1461,10 +1445,7 @@ for layer_idx, layer in enumerate(tqdm(transformer_layers, desc=f"Processing Tra
                 scheduler.step()
                 epoch_pbar.set_postfix({'loss': f"{epoch_loss/len(pre_sliced):.4f}"})
             
-            svd_gate.pack()
-            
             svd_gate.eval().bfloat16()
-            svd_up.pack()
             svd_up.eval().bfloat16()
             replace_module_by_name(layer, name_gate, svd_gate)
             replace_module_by_name(layer, name_up, svd_up)

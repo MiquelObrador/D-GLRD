@@ -1,0 +1,12 @@
+torch==2.7.0
+transformers==4.49.0
+accelerate>=1.6.0
+datasets>=3.3.0
+scipy>=1.13.0
+numpy>=2.0.0
+tqdm
+flash-attn==2.8.3
+lm-eval==0.4.8
+bitsandbytes
+auto-gptq==0.7.1
+huggingface-hub
