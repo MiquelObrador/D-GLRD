@@ -1,0 +1,1 @@
+{"model_name": "SVD_LLM_opt-1.3b_r0.6_cs256_s42", "dataset_name": "arc_easy", "accuracy": {"arc_easy": {"alias": "arc_easy", "acc,none": 0.34764309764309764, "acc_stderr,none": 0.00977186884683091, "acc_norm,none": 0.31734006734006737, "acc_norm_stderr,none": 0.009550648343947768}}}

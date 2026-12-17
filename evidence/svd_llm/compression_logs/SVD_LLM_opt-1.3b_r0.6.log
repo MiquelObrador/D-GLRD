@@ -1,0 +1,44 @@
+Using device: cuda
+--- Configurations ---
+Model Name: facebook/opt-1.3b
+Compression Ratio: 0.6
+Calibration Samples: 256
+Calibration Dataset: wikitext2
+Calibration Batch Size: 8
+Output Directory Base: svd_llm/results
+Seed: 42
+Loading model: facebook/opt-1.3b...
+Model loaded.
+Number of parameters before GSVD compression: 1315758080
+Sequence Length: 2048
+Loading calibration data...
+Loading cached dataset from cache/wikitext2_256_2048_42_50265_dict.pt
+Calibration data loaded.
+Start obtaining the whitening matrix...
+Start Cholesky Decomposition...
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Start SVD decomposition after whitening...
+SVD decomposition completed.
+Model saved to svd_llm/results/SVD_LLM_opt-1.3b_r0.6_cs256_s42.pt
+Number of parameters after GSVD compression: 834461696
+Model size after GSVD compression: 3.11 GB
+Compression ratio: 0.63
+
+--- Performance Metrics ---
+Execution Time: 330.33 seconds
+Peak VRAM: 5.59 GB
+Peak CPU RAM: 22.13 GB

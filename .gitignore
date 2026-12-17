@@ -50,3 +50,6 @@ dynamic_ranks/
 swift_svd/
 svd_llm/
 benchmark_results/
+
+# Paper, reviews and revision material (private)
+NEUROCOMPUTING/

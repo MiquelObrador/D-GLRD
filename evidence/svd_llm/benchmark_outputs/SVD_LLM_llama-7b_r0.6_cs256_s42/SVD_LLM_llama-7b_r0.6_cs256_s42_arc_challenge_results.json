@@ -1,0 +1,13 @@
+{
+    "model_name": "SVD_LLM_llama-7b_r0.6_cs256_s42",
+    "dataset_name": "arc_challenge",
+    "accuracy": {
+        "arc_challenge": {
+            "alias": "arc_challenge",
+            "acc,none": 0.25341296928327645,
+            "acc_stderr,none": 0.012710896778378606,
+            "acc_norm,none": 0.27986348122866894,
+            "acc_norm_stderr,none": 0.013119040897725922
+        }
+    }
+}

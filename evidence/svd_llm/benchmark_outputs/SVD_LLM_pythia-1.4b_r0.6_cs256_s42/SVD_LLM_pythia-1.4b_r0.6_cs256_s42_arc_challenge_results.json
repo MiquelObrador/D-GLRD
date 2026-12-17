@@ -1,0 +1,1 @@
+{"model_name": "SVD_LLM_pythia-1.4b_r0.6_cs256_s42", "dataset_name": "arc_challenge", "accuracy": {"arc_challenge": {"alias": "arc_challenge", "acc,none": 0.2030716723549488, "acc_stderr,none": 0.011755899303705582, "acc_norm,none": 0.2431740614334471, "acc_norm_stderr,none": 0.01253655414458709}}}

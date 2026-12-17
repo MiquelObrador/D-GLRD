@@ -1,0 +1,32 @@
+Using device: cuda
+--- Configurations ---
+Model Name: TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T
+Compression Ratio: 0.6
+Calibration Samples: 256
+Calibration Dataset: wikitext2
+Calibration Batch Size: 8
+Output Directory Base: svd_llm/results
+Seed: 42
+Loading model: TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T...
+Model loaded.
+Number of parameters before GSVD compression: 1100048384
+Sequence Length: 2048
+Loading calibration data...
+Loading cached dataset from cache/wikitext2_256_2048_42_32000_dict.pt
+Calibration data loaded.
+Start obtaining the whitening matrix...
+Start Cholesky Decomposition...
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Warning: eigen scaling_diag_matrix is not positive!
+Start SVD decomposition after whitening...
+SVD decomposition completed.
+Model saved to svd_llm/results/SVD_LLM_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_cs256_s42.pt
+Number of parameters after GSVD compression: 707880960
+Model size after GSVD compression: 2.64 GB
+Compression ratio: 0.64
+
+--- Performance Metrics ---
+Execution Time: 198.91 seconds
+Peak VRAM: 4.93 GB
+Peak CPU RAM: 14.11 GB

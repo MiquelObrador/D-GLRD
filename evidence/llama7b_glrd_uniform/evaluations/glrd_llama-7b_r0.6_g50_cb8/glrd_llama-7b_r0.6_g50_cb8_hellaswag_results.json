@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_llama-7b_r0.6_g50_cb8",
+    "dataset_name": "hellaswag",
+    "accuracy": {
+        "hellaswag": {
+            "alias": "hellaswag",
+            "acc,none": 0.394443337980482,
+            "acc_stderr,none": 0.004877319683639074,
+            "acc_norm,none": 0.5316669986058554,
+            "acc_norm_stderr,none": 0.0049797638621349935
+        }
+    }
+}

@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_llama-7b_r0.6_g50_cb8",
+    "dataset_name": "arc_challenge",
+    "accuracy": {
+        "arc_challenge": {
+            "alias": "arc_challenge",
+            "acc,none": 0.3054607508532423,
+            "acc_stderr,none": 0.013460080478002508,
+            "acc_norm,none": 0.33361774744027306,
+            "acc_norm_stderr,none": 0.013778687054176533
+        }
+    }
+}

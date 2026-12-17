@@ -90,6 +90,8 @@ og_num_params = sum(p.numel() for p in model.parameters())
 print(f"Number of parameters before compression: {og_num_params}")
 
 filename = f"dglrd_{args.model_name.split('/')[-1]}_r{args.ratio}_g{args.gradient_epochs}_cb{args.calib_eff_batch_size}"
+if args.seed != 42:  # keep the original file names for the default seed; avoid overwriting across seeds
+    filename += f"_s{args.seed}"
 save_path = f"{args.output_dir_base}/{filename}.pt"
 
 # Dynamically map activation function (Handles LLaMA's SwiGLU, ViT's GELU, OPT's ReLU seamlessly)

@@ -81,7 +81,9 @@ bash scripts/run_dglrd.sh \
 
 # Determine the name of the generated model file using the exact logic from D_GLRD.py
 MODEL_BASENAME=$(basename "$MODEL_NAME")
-GENERATED_MODEL_PATH="${OUTPUT_DIR_BASE}/dglrd_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}.pt"
+SEED_SUFFIX=""
+if [ -n "$SEED" ] && [ "$SEED" != "42" ]; then SEED_SUFFIX="_s${SEED}"; fi  # must match D_GLRD.py naming
+GENERATED_MODEL_PATH="${OUTPUT_DIR_BASE}/dglrd_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}${SEED_SUFFIX}.pt"
 
 echo ""
 echo "========================================"

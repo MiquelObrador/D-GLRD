@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_g50_cb8",
+    "dataset_name": "hellaswag",
+    "accuracy": {
+        "hellaswag": {
+            "alias": "hellaswag",
+            "acc,none": 0.284106751643099,
+            "acc_stderr,none": 0.004500662294697971,
+            "acc_norm,none": 0.3029277036446923,
+            "acc_norm_stderr,none": 0.004585850835623551
+        }
+    }
+}

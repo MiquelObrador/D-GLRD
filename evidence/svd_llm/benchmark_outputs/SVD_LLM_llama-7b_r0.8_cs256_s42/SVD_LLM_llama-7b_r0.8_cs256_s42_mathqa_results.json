@@ -1,0 +1,13 @@
+{
+    "model_name": "SVD_LLM_llama-7b_r0.8_cs256_s42",
+    "dataset_name": "mathqa",
+    "accuracy": {
+        "mathqa": {
+            "alias": "mathqa",
+            "acc,none": 0.23115577889447236,
+            "acc_stderr,none": 0.007717420163974302,
+            "acc_norm,none": 0.23316582914572864,
+            "acc_norm_stderr,none": 0.007740763008380812
+        }
+    }
+}

@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_g50_cb8",
+    "dataset_name": "arc_easy",
+    "accuracy": {
+        "arc_easy": {
+            "alias": "arc_easy",
+            "acc,none": 0.32407407407407407,
+            "acc_stderr,none": 0.00960372885009539,
+            "acc_norm,none": 0.31986531986531985,
+            "acc_norm_stderr,none": 0.009570821820573573
+        }
+    }
+}

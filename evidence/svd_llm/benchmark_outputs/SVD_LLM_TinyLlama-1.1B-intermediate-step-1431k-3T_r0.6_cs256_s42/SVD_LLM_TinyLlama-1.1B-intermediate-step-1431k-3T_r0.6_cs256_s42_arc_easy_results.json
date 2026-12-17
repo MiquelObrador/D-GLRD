@@ -1,0 +1,1 @@
+{"model_name": "SVD_LLM_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_cs256_s42", "dataset_name": "arc_easy", "accuracy": {"arc_easy": {"alias": "arc_easy", "acc,none": 0.2984006734006734, "acc_stderr,none": 0.009388855914040433, "acc_norm,none": 0.3122895622895623, "acc_norm_stderr,none": 0.009509325983631455}}}

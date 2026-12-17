@@ -1,0 +1,1 @@
+{"model_name": "SVD_LLM_pythia-1.4b_r0.6_cs256_s42", "dataset_name": "openbookqa", "accuracy": {"openbookqa": {"alias": "openbookqa", "acc,none": 0.154, "acc_stderr,none": 0.01615828519245535, "acc_norm,none": 0.262, "acc_norm_stderr,none": 0.019684688820194727}}}

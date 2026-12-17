@@ -1,0 +1,1 @@
+{"model_name": "SVD_LLM_pythia-1.4b_r0.6_cs256_s42", "dataset_name": "winogrande", "accuracy": {"winogrande": {"alias": "winogrande", "acc,none": 0.5477505919494869, "acc_stderr,none": 0.013988256216606026}}}

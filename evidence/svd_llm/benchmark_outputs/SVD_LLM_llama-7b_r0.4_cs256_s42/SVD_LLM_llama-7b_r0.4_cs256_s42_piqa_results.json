@@ -1,0 +1,1 @@
+{"model_name": "SVD_LLM_llama-7b_r0.4_cs256_s42", "dataset_name": "piqa", "accuracy": {"piqa": {"alias": "piqa", "acc,none": 0.5538628944504896, "acc_stderr,none": 0.011597936590301235, "acc_norm,none": 0.5326441784548422, "acc_norm_stderr,none": 0.011640934420031585}}}

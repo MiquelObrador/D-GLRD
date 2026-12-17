@@ -1,0 +1,11 @@
+{
+    "model_name": "SVD_LLM_llama-7b_r0.6_cs256_s42",
+    "dataset_name": "winogrande",
+    "accuracy": {
+        "winogrande": {
+            "alias": "winogrande",
+            "acc,none": 0.5769534333070244,
+            "acc_stderr,none": 0.013885055359056481
+        }
+    }
+}

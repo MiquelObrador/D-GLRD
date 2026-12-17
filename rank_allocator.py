@@ -36,19 +36,23 @@ def main():
     parser.add_argument('--model-name', type=str, default="huggyllama/llama-7b")
     parser.add_argument('--seqlen', type=int, default=2048)
     parser.add_argument('--ratio', type=float, default=0.6)
-    parser.add_argument('--calib-samples', type=int, default=256)
+    parser.add_argument('--calib-samples', type=int, default=128)
     parser.add_argument('--calib-dataset', type=str, default="wikitext2")
     parser.add_argument('--batch-size', type=int, default=1)
     parser.add_argument('--output-file', type=str, default="dynamic_ranks_scipy.json")
-    parser.add_argument('--', type=str, default=None, help="Path to save/load the whitened singular values cache (e.g. llama7b-whitened.pt)")
-    parser.add_argument('--dobi', actionwhitening-cache='store_true', help="Use Dobi-SVD constraints and map ranks to dynamic ratios")
+    parser.add_argument('--whitening-cache', type=str, default=None, help="Path to save/load the whitened singular values cache (e.g. llama7b-whitened.pt)")
+    parser.add_argument('--dobi', action='store_true', help="Use Dobi-SVD constraints and map ranks to dynamic ratios")
     parser.add_argument('--lb', type=float, default=0.0, help="Lower bound multiplier for ranks (default: 0.0 from grid search)")
     parser.add_argument('--ub', type=float, default=1.0, help="Upper bound multiplier for ranks (default: 1.0 from grid search)")
     parser.add_argument('--bounds', type=float, nargs=2, help="Set both lower and upper bound multipliers (e.g., --bounds 0.05 1.0)")
-    parser.add_argument('--rank-step', type=int, default=32, help="Step size for rank hardware alignment (default: 32)")
-    parser.add_argument('--init', type=str, default="lower", choices=['proportional', 'mean', 'lower', 'upper', 'random', 'uniform'], help="Initialization strategy for the solver (default: lower to avoid flat gradients)")
+    parser.add_argument('--rank-step', type=int, default=1, help="Step size for rank hardware alignment (default: 1 = no alignment, as in the paper's accuracy experiments; 32 = Tensor-Core alignment)")
+    parser.add_argument('--init', type=str, default="proportional", choices=['proportional', 'mean', 'lower', 'upper', 'random', 'uniform'], help="Initialization strategy for the solver (default: proportional, as in the paper)")
     parser.add_argument('--target-hetero', type=float, default=None, help="Target maximum heterogeneity (std dev of rank ratios). E.g., 0.1")
+    parser.add_argument('--ftol', type=float, default=1e-6, help="SLSQP ftol (1e-6 = SciPy default, as used for the paper)")
+    parser.add_argument('--maxiter', type=int, default=10000, help="SLSQP maximum iterations")
+    parser.add_argument('--seed', type=int, default=42, help="Seed for calibration sample selection and solver initialisation noise")
     args = parser.parse_args()
+    np.random.seed(args.seed)
 
     if args.bounds:
         args.lb, args.ub = sorted(args.bounds)
@@ -83,7 +87,7 @@ def main():
         print("Loading calibration data...")
         calib_data = get_calib_train_data(
             name=args.calib_dataset, tokenizer=tokenizer, seqlen=args.seqlen, 
-            batch_size=args.batch_size, nsamples=args.calib_samples, seed=42
+            batch_size=args.batch_size, nsamples=args.calib_samples, seed=args.seed
         )
 
         clean_hidden_states = []
@@ -243,11 +247,13 @@ def main():
         
     # Constraint: sum(k_l * param_costs) <= target_params
     def constraint_func(k):
-        return 1.0 - np.sum(k * param_costs) / target_params
+        # NOTE (revision-r1): un-normalised form, as used to produce the paper's rank allocations (commit acc1df2).
+        # The normalised variant introduced later made SLSQP stop early without activating the h_target constraint.
+        return target_params - np.sum(k * param_costs)
 
     # Jacobian of the constraint: -param_costs
     def constraint_jac(k):
-        return -np.array(param_costs) / target_params
+        return -np.array(param_costs)
         
     constraints = [{'type': 'ineq', 'fun': constraint_func, 'jac': constraint_jac}]
 
@@ -288,12 +294,8 @@ def main():
         initial_sum = np.sum([np.mean(b) * c for b, c in zip(bounds, param_costs)])
         scale = min(1.0, target_params / initial_sum) if initial_sum > 0 else 1.0
         k0 = np.array([np.clip(np.mean(b) * scale, b[0], b[1]) for b in bounds])
-        noise = np.random.uniform(-1e-4, 1e-4, size=len(k0)) * k0
-        k0 = np.clip(k0 + noise, [b[0] for b in bounds], [b[1] for b in bounds])
     elif args.init == 'mean':
         k0 = np.array([np.mean(b) for b in bounds])
-        noise = np.random.uniform(-1e-4, 1e-4, size=len(k0)) * k0
-        k0 = np.clip(k0 + noise, [b[0] for b in bounds], [b[1] for b in bounds])
     elif args.init == 'lower':
         k0 = np.array([b[0] for b in bounds])
     elif args.init == 'upper':
@@ -318,7 +320,7 @@ def main():
         jac=objective_jac,
         bounds=bounds, 
         constraints=constraints,
-        options={'disp': True, 'maxiter': 1000}
+        options={'disp': True, 'maxiter': args.maxiter, 'ftol': args.ftol}
     )
     
     print(f"Optimization Success: {result.success}")

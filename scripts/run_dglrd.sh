@@ -95,7 +95,9 @@ cd "$(dirname "$0")/.."
 
 MODEL_BASENAME=$(basename "$MODEL_NAME")
 mkdir -p "$OUTPUT_DIR_BASE"
-LOG_FILE="${OUTPUT_DIR_BASE}/dglrd_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}.log"
+SEED_SUFFIX=""
+if [ -n "$SEED" ] && [ "$SEED" != "42" ]; then SEED_SUFFIX="_s${SEED}"; fi  # must match D_GLRD.py naming
+LOG_FILE="${OUTPUT_DIR_BASE}/dglrd_${MODEL_BASENAME}_r${RATIO}_g${GRADIENT_EPOCHS}_cb${CALIB_EFF_BATCH_SIZE}${SEED_SUFFIX}.log"
 
 echo "Logging output to: $LOG_FILE"
 

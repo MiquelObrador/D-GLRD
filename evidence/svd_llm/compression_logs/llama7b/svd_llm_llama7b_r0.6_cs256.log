@@ -1,0 +1,29 @@
+Using device: cuda
+--- Configurations ---
+Model Name: huggyllama/llama-7b
+Compression Ratio: 0.6
+Calibration Samples: 256
+Calibration Dataset: wikitext2
+Calibration Batch Size: 8
+Output Directory Base: svd_llm/results/llama7b
+Seed: 42
+Loading model: huggyllama/llama-7b...
+Model loaded.
+Number of parameters before GSVD compression: 6738415616
+Sequence Length: 2048
+Loading calibration data...
+Loading cached dataset from cache/wikitext2_256_2048_42_32000_dict.pt
+Calibration data loaded.
+Start obtaining the whitening matrix...
+Start Cholesky Decomposition...
+Start SVD decomposition after whitening...
+SVD decomposition completed.
+Model saved to svd_llm/results/llama7b/SVD_LLM_llama-7b_r0.6_cs256_s42.pt
+Number of parameters after GSVD compression: 4135849984
+Model size after GSVD compression: 15.41 GB
+Compression ratio: 0.61
+
+--- Performance Metrics ---
+Execution Time: 1471.04 seconds
+Peak VRAM: 19.23 GB
+Peak CPU RAM: 67.39 GB

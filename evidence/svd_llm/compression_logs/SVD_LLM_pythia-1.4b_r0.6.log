@@ -1,0 +1,30 @@
+Using device: cuda
+--- Configurations ---
+Model Name: EleutherAI/pythia-1.4b
+Compression Ratio: 0.6
+Calibration Samples: 256
+Calibration Dataset: wikitext2
+Calibration Batch Size: 8
+Output Directory Base: svd_llm/results
+Seed: 42
+Loading model: EleutherAI/pythia-1.4b...
+Model loaded.
+Number of parameters before GSVD compression: 1414647808
+Sequence Length: 2048
+Loading calibration data...
+Loading cached dataset from cache/wikitext2_256_2048_42_50254_dict.pt
+Calibration data loaded.
+Start obtaining the whitening matrix...
+Start Cholesky Decomposition...
+Warning: eigen scaling_diag_matrix is not positive!
+Start SVD decomposition after whitening...
+SVD decomposition completed.
+Model saved to svd_llm/results/SVD_LLM_pythia-1.4b_r0.6_cs256_s42.pt
+Number of parameters after GSVD compression: 895459328
+Model size after GSVD compression: 3.34 GB
+Compression ratio: 0.63
+
+--- Performance Metrics ---
+Execution Time: 276.17 seconds
+Peak VRAM: 7.49 GB
+Peak CPU RAM: 19.40 GB

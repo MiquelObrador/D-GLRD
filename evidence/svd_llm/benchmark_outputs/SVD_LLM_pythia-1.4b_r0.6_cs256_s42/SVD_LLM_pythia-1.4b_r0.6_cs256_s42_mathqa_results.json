@@ -1,0 +1,1 @@
+{"model_name": "SVD_LLM_pythia-1.4b_r0.6_cs256_s42", "dataset_name": "mathqa", "accuracy": {"mathqa": {"alias": "mathqa", "acc,none": 0.21574539363484088, "acc_stderr,none": 0.0075300852964030746, "acc_norm,none": 0.2150753768844221, "acc_norm_stderr,none": 0.007521594451353451}}}

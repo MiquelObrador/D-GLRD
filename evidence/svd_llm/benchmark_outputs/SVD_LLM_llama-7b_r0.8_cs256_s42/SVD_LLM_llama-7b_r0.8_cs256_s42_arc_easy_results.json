@@ -1,0 +1,13 @@
+{
+    "model_name": "SVD_LLM_llama-7b_r0.8_cs256_s42",
+    "dataset_name": "arc_easy",
+    "accuracy": {
+        "arc_easy": {
+            "alias": "arc_easy",
+            "acc,none": 0.6178451178451179,
+            "acc_stderr,none": 0.009970747281292425,
+            "acc_norm,none": 0.5475589225589226,
+            "acc_norm_stderr,none": 0.0102132658601714
+        }
+    }
+}

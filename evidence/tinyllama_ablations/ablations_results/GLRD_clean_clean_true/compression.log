@@ -1,0 +1,22 @@
+Using device: cuda
+Loading model: TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T...
+Number of parameters before compression: 1100048384
+Activation: 'silu'  |  act-func: unaware  |  post-act calibration=disabled
+Loading calibration data...
+Loading cached dataset from cache/wikitext2_256_2048_42_32000_dict.pt
+
+--- Starting Rolling Layer-wise Calibration ---
+Capturing initial embeddings and attention kwargs...
+
+--- Layer-wise Calibration Complete ---
+
+========================================
+--- PERFORMANCE METRICS ---
+Total Execution Time : 1h 27m 27.98s
+Peak VRAM Allocated  : 3.63 GB
+Peak VRAM Reserved   : 4.46 GB
+========================================
+
+
+Model size after compression (fp16): 1.32 GB
+Compression ratio: 0.64

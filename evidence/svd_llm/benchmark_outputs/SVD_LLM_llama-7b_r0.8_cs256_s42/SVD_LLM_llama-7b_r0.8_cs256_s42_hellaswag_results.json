@@ -1,0 +1,13 @@
+{
+    "model_name": "SVD_LLM_llama-7b_r0.8_cs256_s42",
+    "dataset_name": "hellaswag",
+    "accuracy": {
+        "hellaswag": {
+            "alias": "hellaswag",
+            "acc,none": 0.4326827325234017,
+            "acc_stderr,none": 0.004944351065545869,
+            "acc_norm,none": 0.6094403505277833,
+            "acc_norm_stderr,none": 0.0048687873334365955
+        }
+    }
+}

@@ -1,0 +1,1 @@
+{"model_name": "SVD_LLM_pythia-1.4b_r0.6_cs256_s42", "dataset_name": "piqa", "accuracy": {"piqa": {"alias": "piqa", "acc,none": 0.5821545157780196, "acc_stderr,none": 0.011507272925335635, "acc_norm,none": 0.5865070729053319, "acc_norm_stderr,none": 0.011489895831821131}}}

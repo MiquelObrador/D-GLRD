@@ -1,0 +1,1 @@
+{"model_name": "SVD_LLM_pythia-1.4b_r0.6_cs256_s42", "dataset_name": "hellaswag", "accuracy": {"hellaswag": {"alias": "hellaswag", "acc,none": 0.2984465245966939, "acc_stderr,none": 0.0045664128086424565, "acc_norm,none": 0.34863572993427605, "acc_norm_stderr,none": 0.0047556450162638386}}}

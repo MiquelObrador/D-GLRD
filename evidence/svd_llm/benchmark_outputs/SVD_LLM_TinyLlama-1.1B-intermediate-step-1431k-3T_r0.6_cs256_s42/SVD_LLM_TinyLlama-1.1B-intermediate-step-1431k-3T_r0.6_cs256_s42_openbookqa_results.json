@@ -1,0 +1,1 @@
+{"model_name": "SVD_LLM_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_cs256_s42", "dataset_name": "openbookqa", "accuracy": {"openbookqa": {"alias": "openbookqa", "acc,none": 0.126, "acc_stderr,none": 0.014855617750787546, "acc_norm,none": 0.252, "acc_norm_stderr,none": 0.01943572728224952}}}
