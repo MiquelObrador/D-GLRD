@@ -1,0 +1,42 @@
+{
+  "protocol": "full fp32 (weights, activations, logits, CE), float64 NLL accumulation",
+  "model_path": "~/GLRD/EXPERIMENTS/revision_seeds/paper_ranks_fixed/seed44/dglrd_llama-7b_r0.8_g50_cb8_s44.pt",
+  "model_base": "huggyllama/llama-7b",
+  "loader": "svd",
+  "seq_len": 2048,
+  "torch": "2.7.0+cu126",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "max_batches": 0,
+  "results": {
+    "wikitext2": {
+      "ppl_fp32": 6.935702923278839,
+      "ntokens": 339802,
+      "nseq": 166
+    },
+    "c4": {
+      "ppl_fp32": 12.368722102933942,
+      "ntokens": 1070581,
+      "nseq": 523
+    },
+    "ptb": {
+      "ppl_fp32": 15.628429137453221,
+      "ntokens": 104397,
+      "nseq": 51
+    }
+  },
+  "mode_used": {
+    "wikitext2": "full",
+    "c4": "full",
+    "ptb": "full"
+  },
+  "timings_s": {
+    "load": 16.179959774017334,
+    "wikitext2": 120.22192597389221,
+    "c4": 353.03681802749634,
+    "ptb": 35.679784297943115,
+    "total": 525.1199340820312
+  },
+  "n_params": 5443213568,
+  "peak_vram_gb": 20.870847702026367
+}

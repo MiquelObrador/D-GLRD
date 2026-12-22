@@ -1,0 +1,42 @@
+{
+  "protocol": "full fp32 (weights, activations, logits, CE), float64 NLL accumulation",
+  "model_path": null,
+  "model_base": "huggyllama/llama-13b",
+  "loader": "dense",
+  "seq_len": 2048,
+  "torch": "2.7.0+cu126",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "max_batches": 0,
+  "results": {
+    "wikitext2": {
+      "ppl_fp32": 5.090971636139519,
+      "ntokens": 339802,
+      "nseq": 166
+    },
+    "c4": {
+      "ppl_fp32": 6.799092239130711,
+      "ntokens": 1070581,
+      "nseq": 523
+    },
+    "ptb": {
+      "ppl_fp32": 9.599495452224216,
+      "ntokens": 104397,
+      "nseq": 51
+    }
+  },
+  "mode_used": {
+    "wikitext2": "layerwise",
+    "c4": "layerwise",
+    "ptb": "layerwise"
+  },
+  "timings_s": {
+    "load": 10.075557231903076,
+    "wikitext2": 444.34138441085815,
+    "c4": 1321.9707961082458,
+    "ptb": 159.98422479629517,
+    "total": 1936.373542547226
+  },
+  "n_params": 13015864320,
+  "peak_vram_gb": 1.625175952911377
+}

@@ -1,0 +1,68 @@
+{
+  "protocol": "E12 cited-row protocol: lm-eval 0.3.0 zero-shot acc + SVD-LLM PTB loader (fp32)",
+  "lm_eval_version": "0.3.0",
+  "model_path": "~/GLRD/EXPERIMENTS/final_results_dobi/llama3-8b-dobi-0.1_hetero/glrd_remapping_Llama-3.1-8B_r0.5_g50_cb8.pt",
+  "model_base": "meta-llama/Llama-3.1-8B",
+  "loader": "dobi",
+  "dtype_zeroshot": "bf16",
+  "limit": null,
+  "results": {
+    "zeroshot": {
+      "openbookqa": {
+        "acc": 0.226,
+        "acc_stderr": 0.018722956449139915,
+        "acc_norm": 0.31,
+        "acc_norm_stderr": 0.020704041021724795
+      },
+      "arc_easy": {
+        "acc": 0.47895622895622897,
+        "acc_stderr": 0.010250692602022592,
+        "acc_norm": 0.4621212121212121,
+        "acc_norm_stderr": 0.010230299628864797
+      },
+      "arc_challenge": {
+        "acc": 0.2380546075085324,
+        "acc_stderr": 0.012445770028026206,
+        "acc_norm": 0.28924914675767915,
+        "acc_norm_stderr": 0.013250012579393443
+      },
+      "winogrande": {
+        "acc": 0.5832675611681136,
+        "acc_stderr": 0.01385625007279632
+      },
+      "hellaswag": {
+        "acc": 0.34186417048396733,
+        "acc_stderr": 0.0047336492748145265,
+        "acc_norm": 0.4451304521011751,
+        "acc_norm_stderr": 0.004959645263390235
+      },
+      "piqa": {
+        "acc": 0.6273122959738846,
+        "acc_stderr": 0.011281318332897734,
+        "acc_norm": 0.6240478781284005,
+        "acc_norm_stderr": 0.011301098166895724
+      },
+      "mathqa": {
+        "acc": 0.22914572864321608,
+        "acc_stderr": 0.007693830518376527,
+        "acc_norm": 0.22579564489112228,
+        "acc_norm_stderr": 0.00765395978662815
+      }
+    },
+    "avg_acc": 0.38922865610484897
+  },
+  "timings_s": {
+    "load": 12.61644983291626,
+    "zeroshot": 1160.9773972034454
+  },
+  "n_params": 5879760384,
+  "versions": {
+    "openbookqa": 0,
+    "arc_easy": 0,
+    "arc_challenge": 0,
+    "winogrande": 0,
+    "hellaswag": 0,
+    "piqa": 0,
+    "mathqa": 0
+  }
+}

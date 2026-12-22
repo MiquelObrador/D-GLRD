@@ -1,0 +1,1 @@
+{"model_name": "dglrd_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_g50_cb8", "dataset_name": "winogrande", "accuracy": {"winogrande": {"alias": "winogrande", "acc,none": 0.5201262825572218, "acc_stderr,none": 0.014041096664344332}}}

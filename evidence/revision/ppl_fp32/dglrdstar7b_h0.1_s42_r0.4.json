@@ -1,0 +1,42 @@
+{
+  "protocol": "full fp32 (weights, activations, logits, CE), float64 NLL accumulation",
+  "model_path": "~/GLRD/EXPERIMENTS/revision_seeds/tmp_star_h01/glrd_remapping_llama-7b_r0.4_g50_cb8.pt",
+  "model_base": "huggyllama/llama-7b",
+  "loader": "dobi",
+  "seq_len": 2048,
+  "torch": "2.7.0+cu128",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "max_batches": 0,
+  "results": {
+    "wikitext2": {
+      "ppl_fp32": 8.818773182769707,
+      "ntokens": 339802,
+      "nseq": 166
+    },
+    "c4": {
+      "ppl_fp32": 20.71253852218356,
+      "ntokens": 1070581,
+      "nseq": 523
+    },
+    "ptb": {
+      "ppl_fp32": 26.301393462021768,
+      "ntokens": 104397,
+      "nseq": 51
+    }
+  },
+  "mode_used": {
+    "wikitext2": "full",
+    "c4": "full",
+    "ptb": "full"
+  },
+  "timings_s": {
+    "load": 5.010605096817017,
+    "wikitext2": 95.04177665710449,
+    "c4": 284.1282081604004,
+    "ptb": 29.05299162864685,
+    "total": 413.23454308509827
+  },
+  "n_params": 4270079464,
+  "peak_vram_gb": 9.504566192626953
+}

@@ -1,0 +1,42 @@
+{
+  "protocol": "full fp32 (weights, activations, logits, CE), float64 NLL accumulation",
+  "model_path": "~/GLRD/ABLATIONS/ablations_results/GLRD_Dynamic_Alpha_100/glrd_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_g50_cb8.pt",
+  "model_base": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+  "loader": "svd",
+  "seq_len": 2048,
+  "torch": "2.7.0+cu126",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "max_batches": 0,
+  "results": {
+    "wikitext2": {
+      "ppl_fp32": 23.282517838116313,
+      "ntokens": 339802,
+      "nseq": 166
+    },
+    "c4": {
+      "ppl_fp32": 83.75269268438653,
+      "ntokens": 1070581,
+      "nseq": 523
+    },
+    "ptb": {
+      "ppl_fp32": 92.97603247777596,
+      "ntokens": 104397,
+      "nseq": 51
+    }
+  },
+  "mode_used": {
+    "wikitext2": "full",
+    "c4": "full",
+    "ptb": "full"
+  },
+  "timings_s": {
+    "load": 2.6715197563171387,
+    "wikitext2": 22.875295639038086,
+    "c4": 58.305335998535156,
+    "ptb": 6.770592927932739,
+    "total": 90.62398433685303
+  },
+  "n_params": 707880960,
+  "peak_vram_gb": 3.1875009536743164
+}

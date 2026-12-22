@@ -1,0 +1,42 @@
+{
+  "protocol": "full fp32 (weights, activations, logits, CE), float64 NLL accumulation",
+  "model_path": "~/GLRD/EXPERIMENTS/revision_seeds/svd_llm_other/SVD_LLM_Llama-2-7b-hf_r0.8_cs256_s42.pt",
+  "model_base": "meta-llama/Llama-2-7b-hf",
+  "loader": "svd",
+  "seq_len": 2048,
+  "torch": "2.7.0+cu128",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "max_batches": 0,
+  "results": {
+    "wikitext2": {
+      "ppl_fp32": 8.359388556049117,
+      "ntokens": 339802,
+      "nseq": 166
+    },
+    "c4": {
+      "ppl_fp32": 19.661129461920996,
+      "ntokens": 1070581,
+      "nseq": 523
+    },
+    "ptb": {
+      "ppl_fp32": 21.595810859040025,
+      "ntokens": 104397,
+      "nseq": 51
+    }
+  },
+  "mode_used": {
+    "wikitext2": "full",
+    "c4": "full",
+    "ptb": "full"
+  },
+  "timings_s": {
+    "load": 11.103175401687622,
+    "wikitext2": 108.57360768318176,
+    "c4": 324.8194534778595,
+    "ptb": 32.927945613861084,
+    "total": 477.42540097236633
+  },
+  "n_params": 5453647872,
+  "peak_vram_gb": 21.951401710510254
+}

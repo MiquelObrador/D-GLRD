@@ -1,0 +1,98 @@
+{
+  "protocol": "E12 cited-row protocol: lm-eval 0.3.0 zero-shot acc + SVD-LLM PTB loader (fp32)",
+  "lm_eval_version": "0.3.0",
+  "model_path": "~/GLRD/EXPERIMENTS/revision_seeds/paper_ranks_fixed/seed43/dglrd_llama-7b_r0.8_g50_cb8_s43.pt",
+  "model_base": "huggyllama/llama-7b",
+  "loader": "svd",
+  "dtype_zeroshot": "bf16",
+  "limit": null,
+  "results": {
+    "ptb": {
+      "test_nn": {
+        "dtype": "fp32",
+        "ppl": 69.2864761352539,
+        "nseq": 51,
+        "ntokens": 104397,
+        "s": 31.41814351081848
+      },
+      "test_sp": {
+        "dtype": "fp32",
+        "ppl": 87.78910827636719,
+        "nseq": 47,
+        "ntokens": 96209,
+        "s": 28.895561456680298
+      },
+      "val_sp": {
+        "dtype": "fp32",
+        "ppl": 65.942626953125,
+        "nseq": 42,
+        "ntokens": 85974,
+        "s": 26.113036394119263
+      },
+      "test_nn_nounk": {
+        "dtype": "fp32",
+        "ppl": 17.31886100769043,
+        "nseq": 51,
+        "ntokens": 104397,
+        "s": 31.477921962738037
+      }
+    },
+    "zeroshot": {
+      "openbookqa": {
+        "acc": 0.258,
+        "acc_stderr": 0.01958671178521584,
+        "acc_norm": 0.388,
+        "acc_norm_stderr": 0.021814300984787635
+      },
+      "arc_easy": {
+        "acc": 0.6418350168350169,
+        "acc_stderr": 0.009838331651451848,
+        "acc_norm": 0.5151515151515151,
+        "acc_norm_stderr": 0.010255071794531497
+      },
+      "arc_challenge": {
+        "acc": 0.34812286689419797,
+        "acc_stderr": 0.01392100859517934,
+        "acc_norm": 0.36860068259385664,
+        "acc_norm_stderr": 0.014097810678042185
+      },
+      "winogrande": {
+        "acc": 0.6503551696921863,
+        "acc_stderr": 0.013402073680850508
+      },
+      "hellaswag": {
+        "acc": 0.48605855407289383,
+        "acc_stderr": 0.0049878413674025275,
+        "acc_norm": 0.638020314678351,
+        "acc_norm_stderr": 0.004795908282584551
+      },
+      "piqa": {
+        "acc": 0.7247007616974973,
+        "acc_stderr": 0.01042142927736953,
+        "acc_norm": 0.720892274211099,
+        "acc_norm_stderr": 0.010465657948498233
+      },
+      "mathqa": {
+        "acc": 0.2646566164154104,
+        "acc_stderr": 0.008075828043828073,
+        "acc_norm": 0.26867671691792294,
+        "acc_norm_stderr": 0.008114659613200553
+      }
+    },
+    "avg_acc": 0.4819612836581718
+  },
+  "timings_s": {
+    "load": 16.47533392906189,
+    "zeroshot": 810.0079016685486
+  },
+  "n_params": 5443213568,
+  "versions": {
+    "openbookqa": 0,
+    "arc_easy": 0,
+    "arc_challenge": 0,
+    "winogrande": 0,
+    "hellaswag": 0,
+    "piqa": 0,
+    "mathqa": 0
+  }
+}

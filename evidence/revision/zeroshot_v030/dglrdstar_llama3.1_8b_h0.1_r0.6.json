@@ -1,0 +1,68 @@
+{
+  "protocol": "E12 cited-row protocol: lm-eval 0.3.0 zero-shot acc + SVD-LLM PTB loader (fp32)",
+  "lm_eval_version": "0.3.0",
+  "model_path": "~/GLRD/EXPERIMENTS/final_results_dobi/llama3-8b-dobi-0.1_hetero/glrd_remapping_Llama-3.1-8B_r0.6_g50_cb8.pt",
+  "model_base": "meta-llama/Llama-3.1-8B",
+  "loader": "dobi",
+  "dtype_zeroshot": "bf16",
+  "limit": null,
+  "results": {
+    "zeroshot": {
+      "openbookqa": {
+        "acc": 0.246,
+        "acc_stderr": 0.019279819056352555,
+        "acc_norm": 0.356,
+        "acc_norm_stderr": 0.021434712356072656
+      },
+      "arc_easy": {
+        "acc": 0.5753367003367004,
+        "acc_stderr": 0.010142653687480406,
+        "acc_norm": 0.5563973063973064,
+        "acc_norm_stderr": 0.010194308914521133
+      },
+      "arc_challenge": {
+        "acc": 0.29436860068259385,
+        "acc_stderr": 0.013318528460539427,
+        "acc_norm": 0.3387372013651877,
+        "acc_norm_stderr": 0.013830568927974332
+      },
+      "winogrande": {
+        "acc": 0.6377269139700079,
+        "acc_stderr": 0.013508855476252508
+      },
+      "hellaswag": {
+        "acc": 0.3952399920334595,
+        "acc_stderr": 0.0048790300105989205,
+        "acc_norm": 0.5342561242780323,
+        "acc_norm_stderr": 0.004978056798794866
+      },
+      "piqa": {
+        "acc": 0.6844396082698585,
+        "acc_stderr": 0.010843119201758952,
+        "acc_norm": 0.6828073993471164,
+        "acc_norm_stderr": 0.01085815545438087
+      },
+      "mathqa": {
+        "acc": 0.2659966499162479,
+        "acc_stderr": 0.0080888670088661,
+        "acc_norm": 0.2606365159128978,
+        "acc_norm_stderr": 0.008036134931668057
+      }
+    },
+    "avg_acc": 0.44272978074412395
+  },
+  "timings_s": {
+    "load": 15.11973762512207,
+    "zeroshot": 1691.4373950958252
+  },
+  "n_params": 6844225970,
+  "versions": {
+    "openbookqa": 0,
+    "arc_easy": 0,
+    "arc_challenge": 0,
+    "winogrande": 0,
+    "hellaswag": 0,
+    "piqa": 0,
+    "mathqa": 0
+  }
+}

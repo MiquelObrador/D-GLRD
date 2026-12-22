@@ -1,0 +1,10 @@
+{
+ "model_path": "~/GLRD/EXPERIMENTS/final_results_dr/llama-7b-dr-0.2_hetero/glrd_llama-7b_r0.4_g50_cb8.pt",
+ "heldout_file": "E4/heldout_wikitext2_train_64x2048.pt",
+ "dtype": "float32",
+ "n_seq": 64,
+ "n_tokens": 131008,
+ "heldout_ppl": 19.004952848949742,
+ "seconds": 33.946943521499634,
+ "peak_vram_gb": 11.345577239990234
+}

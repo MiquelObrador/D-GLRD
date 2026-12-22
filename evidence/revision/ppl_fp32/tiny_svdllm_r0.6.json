@@ -1,0 +1,42 @@
+{
+  "protocol": "full fp32 (weights, activations, logits, CE), float64 NLL accumulation",
+  "model_path": "~/GLRD/svd_llm/results/SVD_LLM_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_cs256_s42.pt",
+  "model_base": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
+  "loader": "svd",
+  "seq_len": 2048,
+  "torch": "2.7.0+cu128",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "max_batches": 0,
+  "results": {
+    "wikitext2": {
+      "ppl_fp32": 38.50162784143308,
+      "ntokens": 339802,
+      "nseq": 166
+    },
+    "c4": {
+      "ppl_fp32": 180.03626092711747,
+      "ntokens": 1070581,
+      "nseq": 523
+    },
+    "ptb": {
+      "ppl_fp32": 190.38085381414007,
+      "ntokens": 104397,
+      "nseq": 51
+    }
+  },
+  "mode_used": {
+    "wikitext2": "full",
+    "c4": "full",
+    "ptb": "full"
+  },
+  "timings_s": {
+    "load": 4.271496057510376,
+    "wikitext2": 29.663201093673706,
+    "c4": 79.12980771064758,
+    "ptb": 8.831313133239746,
+    "total": 121.8968894481659
+  },
+  "n_params": 707880960,
+  "peak_vram_gb": 3.9697961807250977
+}

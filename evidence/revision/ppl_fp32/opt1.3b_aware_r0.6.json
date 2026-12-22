@@ -1,0 +1,42 @@
+{
+  "protocol": "full fp32 (weights, activations, logits, CE), float64 NLL accumulation",
+  "model_path": "~/GLRD/ABLATIONS/results/opt-1.3b_aware/glrd_opt-1.3b_r0.6_g50_cb8.pt",
+  "model_base": "facebook/opt-1.3b",
+  "loader": "svd",
+  "seq_len": 2048,
+  "torch": "2.7.0+cu128",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "max_batches": 0,
+  "results": {
+    "wikitext2": {
+      "ppl_fp32": 20.930481362412515,
+      "ntokens": 286580,
+      "nseq": 140
+    },
+    "c4": {
+      "ppl_fp32": 48.131722125577255,
+      "ntokens": 945714,
+      "nseq": 462
+    },
+    "ptb": {
+      "ppl_fp32": 63.36380794884712,
+      "ntokens": 94162,
+      "nseq": 46
+    }
+  },
+  "mode_used": {
+    "wikitext2": "full",
+    "c4": "full",
+    "ptb": "full"
+  },
+  "timings_s": {
+    "load": 3.5167553424835205,
+    "wikitext2": 33.92168641090393,
+    "c4": 96.62551689147949,
+    "ptb": 10.832348585128784,
+    "total": 144.8973352909088
+  },
+  "n_params": 834461696,
+  "peak_vram_gb": 4.476036548614502
+}

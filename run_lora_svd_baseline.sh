@@ -1,7 +1,6 @@
 #!/bin/bash
 # =============================================================================
 # SVD + LoRA Baseline — LLaMA-7B at multiple compression ratios
-# NeurIPS Rebuttal Experiments
 # =============================================================================
 # Usage:
 #   bash run_lora_svd_baseline.sh              # all ratios
@@ -90,7 +89,7 @@ done
 # ------------------------------------------------------------------
 echo ""
 echo "============================================================"
-echo " CONSOLIDATED RESULTS (NeurIPS Table)"
+echo " CONSOLIDATED RESULTS"
 echo "============================================================"
 printf "%-8s %-10s %-10s %-10s %-10s %-10s %-12s %-12s\n" \
     "Ratio" "LoRA-r" "Params(M)" "Wiki2-PPL" "PTB-PPL" "C4-PPL" "Avg-Acc(%)" "VRAM(GB)"

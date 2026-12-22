@@ -1,0 +1,42 @@
+{
+  "protocol": "full fp32 (weights, activations, logits, CE), float64 NLL accumulation",
+  "model_path": "~/GLRD/EXPERIMENTS/final_results_dr/llama13b-dr-0.1_hetero/glrd_llama-13b_r0.4_g50_cb8.pt",
+  "model_base": "huggyllama/llama-13b",
+  "loader": "svd",
+  "seq_len": 2048,
+  "torch": "2.7.0+cu126",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "max_batches": 0,
+  "results": {
+    "wikitext2": {
+      "ppl_fp32": 12.552456664813255,
+      "ntokens": 339802,
+      "nseq": 166
+    },
+    "c4": {
+      "ppl_fp32": 49.854028241829496,
+      "ntokens": 1070581,
+      "nseq": 523
+    },
+    "ptb": {
+      "ppl_fp32": 49.887389761037575,
+      "ntokens": 104397,
+      "nseq": 51
+    }
+  },
+  "mode_used": {
+    "wikitext2": "layerwise",
+    "c4": "layerwise",
+    "ptb": "layerwise"
+  },
+  "timings_s": {
+    "load": 22.68384075164795,
+    "wikitext2": 324.6846263408661,
+    "c4": 953.4917137622833,
+    "ptb": 102.43265151977539,
+    "total": 1403.2943544387817
+  },
+  "n_params": 5403202048,
+  "peak_vram_gb": 1.1486177444458008
+}

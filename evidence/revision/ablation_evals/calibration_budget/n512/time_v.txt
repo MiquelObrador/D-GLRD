@@ -1,0 +1,23 @@
+	Command being timed: "python D_GLRD.py --model-name TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T --seqlen 2048 --ratio 0.6 --calib-samples 512 --calib-dataset wikitext2 --calib-batch-size 1 --calib-eff-batch-size 8 --gradient-epochs 50 --batch-size 1 --output-dir-base ~/GLRD/EXPERIMENTS/revision_seeds/e9_calib/n512 --seed 42 --act-func aware --qk-alpha 1.0 --default-alpha 1.0 --loss-mse-type plain --loss-cos-type weighted"
+	User time (seconds): 10297.33
+	System time (seconds): 708.32
+	Percent of CPU this job got: 150%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:02:07
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 40386416
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 5
+	Minor (reclaiming a frame) page faults: 297487956
+	Voluntary context switches: 4659016
+	Involuntary context switches: 158216
+	Swaps: 0
+	File system inputs: 2360
+	File system outputs: 2770160
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

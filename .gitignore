@@ -35,6 +35,10 @@ llama*.json
 opt*.json
 *.json
 !benchmark_results/**/*.json
+!ranks/*.json
+!evidence/**/*.json
+!evidence/**/*.log
+results_demo/
 
 # Comparison method data
 dobi_ranks/
@@ -53,3 +57,4 @@ benchmark_results/
 
 # Paper, reviews and revision material (private)
 NEUROCOMPUTING/
+!evidence/**/svd_llm/

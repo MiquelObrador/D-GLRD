@@ -1,0 +1,75 @@
+{
+  "protocol": "E12 cited-row protocol: lm-eval 0.3.0 zero-shot acc + SVD-LLM PTB loader (fp32)",
+  "lm_eval_version": "0.3.0",
+  "model_path": null,
+  "model_base": "huggyllama/llama-7b",
+  "loader": "dense",
+  "dtype_zeroshot": "bf16",
+  "limit": null,
+  "results": {
+    "ptb_svdllm_loader": {
+      "dtype": "bf16",
+      "ppl": 36.612972259521484,
+      "nseq": 51,
+      "ntokens": 104397
+    },
+    "zeroshot": {
+      "openbookqa": {
+        "acc": 0.282,
+        "acc_stderr": 0.020143572847290778,
+        "acc_norm": 0.424,
+        "acc_norm_stderr": 0.022122993778135404
+      },
+      "arc_easy": {
+        "acc": 0.6755050505050505,
+        "acc_stderr": 0.009606970654515783,
+        "acc_norm": 0.5244107744107744,
+        "acc_norm_stderr": 0.010247548905242276
+      },
+      "arc_challenge": {
+        "acc": 0.3839590443686007,
+        "acc_stderr": 0.01421244498065189,
+        "acc_norm": 0.41467576791808874,
+        "acc_norm_stderr": 0.014397070564409175
+      },
+      "winogrande": {
+        "acc": 0.6708760852407262,
+        "acc_stderr": 0.013206387089091453
+      },
+      "hellaswag": {
+        "acc": 0.5644293965345548,
+        "acc_stderr": 0.004948181367024956,
+        "acc_norm": 0.729237203744274,
+        "acc_norm_stderr": 0.004434456717097584
+      },
+      "piqa": {
+        "acc": 0.7829162132752993,
+        "acc_stderr": 0.009618708415756782,
+        "acc_norm": 0.7747551686615887,
+        "acc_norm_stderr": 0.009746643471032141
+      },
+      "mathqa": {
+        "acc": 0.264321608040201,
+        "acc_stderr": 0.008072553364091432,
+        "acc_norm": 0.27537688442211056,
+        "acc_norm_stderr": 0.008177497567748618
+      }
+    },
+    "avg_acc": 0.5177153425663474
+  },
+  "timings_s": {
+    "load": 2.3107197284698486,
+    "ptb": 14.27271056175232,
+    "zeroshot": 928.1351625919342
+  },
+  "n_params": 6738415616,
+  "versions": {
+    "openbookqa": 0,
+    "arc_easy": 0,
+    "arc_challenge": 0,
+    "winogrande": 0,
+    "hellaswag": 0,
+    "piqa": 0,
+    "mathqa": 0
+  }
+}

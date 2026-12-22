@@ -1,0 +1,1 @@
+{"model_name": "ZCA_LLM_llama-7b_r0.6_cs256_s42", "dataset_name": "openbookqa", "accuracy": {"openbookqa": {"alias": "openbookqa", "acc,none": 0.206, "acc_stderr,none": 0.018104794037333546, "acc_norm,none": 0.316, "acc_norm_stderr,none": 0.02081235951585586}}}

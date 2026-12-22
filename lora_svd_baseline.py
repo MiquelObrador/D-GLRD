@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-SVD + LoRA Baseline for NeurIPS Paper
-======================================
+SVD + LoRA Baseline
+===================
 Pipeline:
   1. Load LLaMA-7B in bfloat16
   2. Apply weight-only truncated SVD (ratio=0.6) to all linear projections
@@ -35,7 +35,7 @@ warnings.filterwarnings("ignore")
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
-parser = argparse.ArgumentParser(description="SVD+LoRA Baseline (NeurIPS)")
+parser = argparse.ArgumentParser(description="SVD+LoRA Baseline")
 parser.add_argument("--model-name",    type=str, default="huggyllama/llama-7b")
 parser.add_argument("--ratio",         type=float, default=0.6)
 parser.add_argument("--seqlen",        type=int,   default=2048)
@@ -70,7 +70,7 @@ DEVICE = torch.device("cuda")
 ACCUM_STEPS = max(1, args.eff_batch // args.micro_batch)  # e.g. 8 // 1 = 8
 
 print("=" * 70)
-print("SVD + LoRA Baseline  —  NeurIPS Rebuttal")
+print("SVD + LoRA Baseline")
 print("=" * 70)
 print(f"  Model          : {args.model_name}")
 print(f"  SVD ratio      : {args.ratio}")
@@ -425,11 +425,11 @@ except ImportError:
     avg_acc = None
 
 # ---------------------------------------------------------------------------
-# Final Summary (copy-paste ready for NeurIPS rebuttal table)
+# Final Summary
 # ---------------------------------------------------------------------------
 print("\n")
 print("=" * 70)
-print("RESULTS SUMMARY  —  SVD+LoRA Baseline  (NeurIPS Table)")
+print("RESULTS SUMMARY  —  SVD+LoRA Baseline")
 print("=" * 70)
 print(f"  Model                    : {args.model_name}")
 print(f"  SVD Ratio                : {args.ratio}")

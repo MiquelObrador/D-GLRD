@@ -1,0 +1,68 @@
+{
+  "protocol": "E12 cited-row protocol: lm-eval 0.3.0 zero-shot acc + SVD-LLM PTB loader (fp32)",
+  "lm_eval_version": "0.3.0",
+  "model_path": "~/GLRD/EXPERIMENTS/revision_seeds/svd_llm_other/SVD_LLM_Llama-3.1-8B_r0.8_cs256_s42.pt",
+  "model_base": "meta-llama/Llama-3.1-8B",
+  "loader": "svd",
+  "dtype_zeroshot": "bf16",
+  "limit": null,
+  "results": {
+    "zeroshot": {
+      "openbookqa": {
+        "acc": 0.224,
+        "acc_stderr": 0.018663994464710787,
+        "acc_norm": 0.312,
+        "acc_norm_stderr": 0.020740596536488076
+      },
+      "arc_easy": {
+        "acc": 0.5256734006734006,
+        "acc_stderr": 0.010246249665591222,
+        "acc_norm": 0.49242424242424243,
+        "acc_norm_stderr": 0.010258605792153321
+      },
+      "arc_challenge": {
+        "acc": 0.257679180887372,
+        "acc_stderr": 0.012780770562768412,
+        "acc_norm": 0.31569965870307165,
+        "acc_norm_stderr": 0.01358257109581529
+      },
+      "winogrande": {
+        "acc": 0.6029992107340174,
+        "acc_stderr": 0.013751092519806702
+      },
+      "hellaswag": {
+        "acc": 0.3752240589523999,
+        "acc_stderr": 0.004831911860478682,
+        "acc_norm": 0.5152360087631945,
+        "acc_norm_stderr": 0.004987464257999314
+      },
+      "piqa": {
+        "acc": 0.6496191512513602,
+        "acc_stderr": 0.011131277554681745,
+        "acc_norm": 0.6436343852013058,
+        "acc_norm_stderr": 0.011174109865864717
+      },
+      "mathqa": {
+        "acc": 0.2458961474036851,
+        "acc_stderr": 0.007883009185091525,
+        "acc_norm": 0.24388609715242882,
+        "acc_norm_stderr": 0.007861179706000499
+      }
+    },
+    "avg_acc": 0.4115844499860336
+  },
+  "timings_s": {
+    "load": 7.682323455810547,
+    "zeroshot": 966.4369859695435
+  },
+  "n_params": 6646140928,
+  "versions": {
+    "openbookqa": 0,
+    "arc_easy": 0,
+    "arc_challenge": 0,
+    "winogrande": 0,
+    "hellaswag": 0,
+    "piqa": 0,
+    "mathqa": 0
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "protocol": "full fp32 (weights, activations, logits, CE), float64 NLL accumulation",
+  "model_path": "~/GLRD/ABLATIONS/results/pythia-1.4b_aware/glrd_pythia-1.4b_r0.6_g50_cb8.pt",
+  "model_base": "EleutherAI/pythia-1.4b",
+  "loader": "svd",
+  "seq_len": 2048,
+  "torch": "2.7.0+cu128",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "max_batches": 0,
+  "results": {
+    "wikitext2": {
+      "ppl_fp32": 21.376780794190484,
+      "ntokens": 286580,
+      "nseq": 140
+    },
+    "c4": {
+      "ppl_fp32": 49.729034195130744,
+      "ntokens": 945714,
+      "nseq": 462
+    },
+    "ptb": {
+      "ppl_fp32": 145.13005704570276,
+      "ntokens": 94162,
+      "nseq": 46
+    }
+  },
+  "mode_used": {
+    "wikitext2": "full",
+    "c4": "full",
+    "ptb": "full"
+  },
+  "timings_s": {
+    "load": 3.3262531757354736,
+    "wikitext2": 30.353001594543457,
+    "c4": 84.72322916984558,
+    "ptb": 9.662558555603027,
+    "total": 128.0660960674286
+  },
+  "n_params": 933351424,
+  "peak_vram_gb": 4.349033832550049
+}
