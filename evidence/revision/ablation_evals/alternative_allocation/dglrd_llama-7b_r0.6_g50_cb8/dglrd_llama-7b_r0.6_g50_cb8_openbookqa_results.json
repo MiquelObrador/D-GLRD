@@ -1,0 +1,1 @@
+{"model_name": "dglrd_llama-7b_r0.6_g50_cb8", "dataset_name": "openbookqa", "accuracy": {"openbookqa": {"alias": "openbookqa", "acc,none": 0.244, "acc_stderr,none": 0.019226734893614598, "acc_norm,none": 0.364, "acc_norm_stderr,none": 0.0215391706373177}}}

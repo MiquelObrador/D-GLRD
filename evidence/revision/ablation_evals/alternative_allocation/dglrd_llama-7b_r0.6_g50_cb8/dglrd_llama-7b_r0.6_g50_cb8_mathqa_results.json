@@ -1,0 +1,1 @@
+{"model_name": "dglrd_llama-7b_r0.6_g50_cb8", "dataset_name": "mathqa", "accuracy": {"mathqa": {"alias": "mathqa", "acc,none": 0.23651591289782245, "acc_stderr,none": 0.007779125325665782, "acc_norm,none": 0.2375209380234506, "acc_norm_stderr,none": 0.007790503043807402}}}

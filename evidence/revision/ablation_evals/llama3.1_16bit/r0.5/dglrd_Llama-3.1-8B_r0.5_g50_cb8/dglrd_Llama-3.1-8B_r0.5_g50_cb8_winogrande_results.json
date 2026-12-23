@@ -1,0 +1,1 @@
+{"model_name": "dglrd_Llama-3.1-8B_r0.5_g50_cb8", "dataset_name": "winogrande", "accuracy": {"winogrande": {"alias": "winogrande", "acc,none": 0.5390686661404893, "acc_stderr,none": 0.014009521680980326}}}

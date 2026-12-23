@@ -6,8 +6,8 @@ Logs and result files of the reported experiments. Local paths and machine names
 |---|---|
 | `revision/ppl_fp32/` | float32 perplexity of every reported model (`evaluation/ppl_fp32.py`) |
 | `revision/zeroshot_v030/` | zero-shot accuracy with lm-eval v0.3.0, comparison tables (`evaluation/zeroshot_v030.py`) |
-| `revision/compression_logs/` | compression logs: SVD-LLM (W) and D-GLRD seeds, D-GLRD\*, LLaMA-13B, LLaMA-2, LLaMA-3.1, context length, naive allocation |
-| `revision/ablation_evals/` | accuracy (lm-eval v0.4.8) of the ablations added in the revision |
+| `revision/compression_logs/` | compression logs: SVD-LLM (W) and D-GLRD seeds, D-GLRD\*, LLaMA-13B, LLaMA-2, LLaMA-3.1, context length, naive allocation, uniform ranks (seeds 43, 44), alternative allocation at ratio 0.6 |
+| `revision/ablation_evals/` | accuracy (lm-eval v0.4.8) of the ablations and additional runs of the revision |
 | `revision/heldout/` | held-out perplexity used to select h_target |
 | `revision/layer_error.json`, `revision/throughput.json` | per-layer error and inference speed |
 | `llama7b_dglrd_dr/`, `llama7b_glrd_uniform/`, `svd_llm/`, `tinyllama_ablations/` | first-submission runs and ablations; their perplexities were computed in bfloat16 and are superseded by `revision/ppl_fp32/` |
