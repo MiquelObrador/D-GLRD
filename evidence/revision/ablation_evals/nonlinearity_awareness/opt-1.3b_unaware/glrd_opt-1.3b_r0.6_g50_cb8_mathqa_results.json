@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_opt-1.3b_r0.6_g50_cb8",
+    "dataset_name": "mathqa",
+    "accuracy": {
+        "mathqa": {
+            "alias": "mathqa",
+            "acc,none": 0.22512562814070353,
+            "acc_stderr,none": 0.007645901662342704,
+            "acc_norm,none": 0.22646566164154103,
+            "acc_norm_stderr,none": 0.007661989801224805
+        }
+    }
+}

@@ -1,0 +1,1 @@
+{"model_name": "loradglrd7b_h0.15_s42_r0.6", "dataset_name": "openbookqa", "accuracy": {"openbookqa": {"alias": "openbookqa", "acc,none": 0.222, "acc_stderr,none": 0.01860441475825008, "acc_norm,none": 0.344, "acc_norm_stderr,none": 0.02126575803797874}}}

@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_pythia-1.4b_r0.6_g50_cb8",
+    "dataset_name": "arc_easy",
+    "accuracy": {
+        "arc_easy": {
+            "alias": "arc_easy",
+            "acc,none": 0.4537037037037037,
+            "acc_stderr,none": 0.01021570829549412,
+            "acc_norm,none": 0.4313973063973064,
+            "acc_norm_stderr,none": 0.010162752847747517
+        }
+    }
+}

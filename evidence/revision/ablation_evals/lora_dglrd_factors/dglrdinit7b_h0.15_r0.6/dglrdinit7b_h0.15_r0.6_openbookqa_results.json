@@ -1,0 +1,1 @@
+{"model_name": "dglrdinit7b_h0.15_r0.6", "dataset_name": "openbookqa", "accuracy": {"openbookqa": {"alias": "openbookqa", "acc,none": 0.126, "acc_stderr,none": 0.014855617750787541, "acc_norm,none": 0.266, "acc_norm_stderr,none": 0.019780559675655493}}}

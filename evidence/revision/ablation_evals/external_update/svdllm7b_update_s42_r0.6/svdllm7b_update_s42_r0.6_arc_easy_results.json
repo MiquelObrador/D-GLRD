@@ -1,0 +1,1 @@
+{"model_name": "svdllm7b_update_s42_r0.6", "dataset_name": "arc_easy", "accuracy": {"arc_easy": {"alias": "arc_easy", "acc,none": 0.6161616161616161, "acc_stderr,none": 0.009979061846649312, "acc_norm,none": 0.5361952861952862, "acc_norm_stderr,none": 0.01023286555034674}}}

@@ -1,0 +1,1 @@
+{"model_name": "dglrdinit7b_h0.15_r0.6", "dataset_name": "piqa", "accuracy": {"piqa": {"alias": "piqa", "acc,none": 0.5315560391730142, "acc_stderr,none": 0.011642567710878939, "acc_norm,none": 0.49347116430903154, "acc_norm_stderr,none": 0.01166482959521097}}}

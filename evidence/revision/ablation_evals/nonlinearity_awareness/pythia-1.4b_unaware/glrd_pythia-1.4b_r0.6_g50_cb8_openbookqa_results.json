@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_pythia-1.4b_r0.6_g50_cb8",
+    "dataset_name": "openbookqa",
+    "accuracy": {
+        "openbookqa": {
+            "alias": "openbookqa",
+            "acc,none": 0.172,
+            "acc_stderr,none": 0.01689386887634748,
+            "acc_norm,none": 0.274,
+            "acc_norm_stderr,none": 0.019966103540279466
+        }
+    }
+}

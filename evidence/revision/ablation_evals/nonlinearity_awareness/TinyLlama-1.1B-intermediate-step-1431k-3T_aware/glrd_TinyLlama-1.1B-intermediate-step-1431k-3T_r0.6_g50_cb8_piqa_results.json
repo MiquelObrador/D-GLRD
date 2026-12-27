@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_g50_cb8",
+    "dataset_name": "piqa",
+    "accuracy": {
+        "piqa": {
+            "alias": "piqa",
+            "acc,none": 0.5712731229597389,
+            "acc_stderr,none": 0.011546694435712187,
+            "acc_norm,none": 0.5663764961915125,
+            "acc_norm_stderr,none": 0.01156257173770734
+        }
+    }
+}

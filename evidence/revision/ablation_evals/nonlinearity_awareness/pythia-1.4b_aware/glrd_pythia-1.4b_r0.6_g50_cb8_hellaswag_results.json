@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_pythia-1.4b_r0.6_g50_cb8",
+    "dataset_name": "hellaswag",
+    "accuracy": {
+        "hellaswag": {
+            "alias": "hellaswag",
+            "acc,none": 0.31388169687313283,
+            "acc_stderr,none": 0.004631205099684946,
+            "acc_norm,none": 0.3686516630153356,
+            "acc_norm_stderr,none": 0.004814532642574686
+        }
+    }
+}

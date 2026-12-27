@@ -1,0 +1,1 @@
+{"model_name": "dglrdinit7b_h0.15_r0.6", "dataset_name": "arc_challenge", "accuracy": {"arc_challenge": {"alias": "arc_challenge", "acc,none": 0.2158703071672355, "acc_stderr,none": 0.012022975360030662, "acc_norm,none": 0.27474402730375425, "acc_norm_stderr,none": 0.013044617212771227}}}

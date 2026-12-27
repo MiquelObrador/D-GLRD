@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_opt-1.3b_r0.6_g50_cb8",
+    "dataset_name": "arc_easy",
+    "accuracy": {
+        "arc_easy": {
+            "alias": "arc_easy",
+            "acc,none": 0.42592592592592593,
+            "acc_stderr,none": 0.010146568651002257,
+            "acc_norm,none": 0.4010942760942761,
+            "acc_norm_stderr,none": 0.010057051106534367
+        }
+    }
+}

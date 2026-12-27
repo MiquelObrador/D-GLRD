@@ -1,0 +1,1 @@
+{"model_name": "dglrd7b_update_s42_r0.6", "dataset_name": "piqa", "accuracy": {"piqa": {"alias": "piqa", "acc,none": 0.7219804134929271, "acc_stderr,none": 0.010453117358332811, "acc_norm,none": 0.719260065288357, "acc_norm_stderr,none": 0.010484325438311829}}}

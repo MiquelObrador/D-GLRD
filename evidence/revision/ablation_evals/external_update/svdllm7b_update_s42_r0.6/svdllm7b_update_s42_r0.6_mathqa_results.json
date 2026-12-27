@@ -1,0 +1,1 @@
+{"model_name": "svdllm7b_update_s42_r0.6", "dataset_name": "mathqa", "accuracy": {"mathqa": {"alias": "mathqa", "acc,none": 0.23953098827470687, "acc_stderr,none": 0.007813078802813296, "acc_norm,none": 0.240536013400335, "acc_norm_stderr,none": 0.007824277362109033}}}

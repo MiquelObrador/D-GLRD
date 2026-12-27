@@ -1,0 +1,1 @@
+{"model_name": "dglrd7b_update_s42_r0.6", "dataset_name": "winogrande", "accuracy": {"winogrande": {"alias": "winogrande", "acc,none": 0.6140489344909235, "acc_stderr,none": 0.013682036993397411}}}

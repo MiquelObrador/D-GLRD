@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_pythia-1.4b_r0.6_g50_cb8",
+    "dataset_name": "mathqa",
+    "accuracy": {
+        "mathqa": {
+            "alias": "mathqa",
+            "acc,none": 0.22278056951423786,
+            "acc_stderr,none": 0.007617475572803644,
+            "acc_norm,none": 0.21943048576214405,
+            "acc_norm_stderr,none": 0.007576259919649275
+        }
+    }
+}

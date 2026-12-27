@@ -1,0 +1,1 @@
+{"model_name": "dglrd_llama-7b_r0.4_g50_cb8_s43", "dataset_name": "piqa", "accuracy": {"piqa": {"alias": "piqa", "acc,none": 0.5848748639825898, "acc_stderr,none": 0.011496520442659133, "acc_norm,none": 0.5772578890097932, "acc_norm_stderr,none": 0.0115257213615722}}}

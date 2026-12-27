@@ -1,0 +1,11 @@
+{
+    "model_name": "glrd_pythia-1.4b_r0.6_g50_cb8",
+    "dataset_name": "winogrande",
+    "accuracy": {
+        "winogrande": {
+            "alias": "winogrande",
+            "acc,none": 0.5438042620363063,
+            "acc_stderr,none": 0.013998453610924323
+        }
+    }
+}

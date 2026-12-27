@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_opt-1.3b_r0.6_g50_cb8",
+    "dataset_name": "openbookqa",
+    "accuracy": {
+        "openbookqa": {
+            "alias": "openbookqa",
+            "acc,none": 0.144,
+            "acc_stderr,none": 0.015716934945725767,
+            "acc_norm,none": 0.262,
+            "acc_norm_stderr,none": 0.019684688820194734
+        }
+    }
+}

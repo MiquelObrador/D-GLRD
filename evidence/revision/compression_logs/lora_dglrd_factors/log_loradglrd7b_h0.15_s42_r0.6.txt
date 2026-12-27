@@ -1,0 +1,13 @@
+You are using the default legacy behaviour of the <class 'transformers.models.llama.tokenization_llama_fast.LlamaTokenizerFast'>. This is expected, and simply means that the `legacy` (previous) behavior will be used so nothing changes for you. If you want to use the new behaviour, set `legacy=False`. This should only be set if you understand what it means, and thoroughly read the reason why this was added as explained in https://github.com/huggingface/transformers/pull/24565 - if you loaded a llama tokenizer from a GGUF file you can ignore this message.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.63s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.26s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.31s/it]
+Token indices sequence length is longer than the specified maximum sequence length for this model (5214 > 2048). Running this sequence through the model will result in indexing errors
+[u+vt] step 0 val 10.24964
+[u+vt] step 32/1600 val 2.61282 best 2.61282@32
+[u+vt] step 64/1600 val 2.09911 best 2.09911@64
+[u+vt] step 96/1600 val 2.09558 best 2.09558@96
+[u+vt] step 128/1600 val 2.21560 best 2.09558@96
+[u+vt] step 160/1600 val 2.46704 best 2.09558@96
+[u+vt] step 192/1600 val 2.69750 best 2.09558@96
+[u+vt] step 224/1600 val 2.94480 best 2.09558@96
+[u+vt] step 256/1600 val 3.17671 best 2.09558@96
+saved ~/GLRD/EXPERIMENTS/revision_seeds/lora_dglrd_factors/loradglrd7b_h0.15_s42_r0.6.pt

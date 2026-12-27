@@ -1,0 +1,1 @@
+{"model_name": "svdllm7b_update_s42_r0.6", "dataset_name": "piqa", "accuracy": {"piqa": {"alias": "piqa", "acc,none": 0.6882480957562568, "acc_stderr,none": 0.010807431424873674, "acc_norm,none": 0.7072905331882481, "acc_norm_stderr,none": 0.010616044462393094}}}

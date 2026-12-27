@@ -1,0 +1,1 @@
+{"model_name": "loradglrd7b_h0.15_s42_r0.6", "dataset_name": "arc_easy", "accuracy": {"arc_easy": {"alias": "arc_easy", "acc,none": 0.5803872053872053, "acc_stderr,none": 0.010126315840891546, "acc_norm,none": 0.5290404040404041, "acc_norm_stderr,none": 0.01024246382639562}}}

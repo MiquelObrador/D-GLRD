@@ -1,0 +1,1 @@
+{"model_name": "dglrd7b_update_s42_r0.6", "dataset_name": "openbookqa", "accuracy": {"openbookqa": {"alias": "openbookqa", "acc,none": 0.264, "acc_stderr,none": 0.019732885585922087, "acc_norm,none": 0.388, "acc_norm_stderr,none": 0.021814300984787635}}}

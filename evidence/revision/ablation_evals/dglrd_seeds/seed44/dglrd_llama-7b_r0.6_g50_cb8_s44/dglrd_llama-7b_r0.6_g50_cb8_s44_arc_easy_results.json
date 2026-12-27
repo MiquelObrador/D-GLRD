@@ -1,0 +1,1 @@
+{"model_name": "dglrd_llama-7b_r0.6_g50_cb8_s44", "dataset_name": "arc_easy", "accuracy": {"arc_easy": {"alias": "arc_easy", "acc,none": 0.5993265993265994, "acc_stderr,none": 0.010055304474255565, "acc_norm,none": 0.5660774410774411, "acc_norm_stderr,none": 0.010169795770462103}}}

@@ -1,0 +1,39 @@
+You are using the default legacy behaviour of the <class 'transformers.models.llama.tokenization_llama_fast.LlamaTokenizerFast'>. This is expected, and simply means that the `legacy` (previous) behavior will be used so nothing changes for you. If you want to use the new behaviour, set `legacy=False`. This should only be set if you understand what it means, and thoroughly read the reason why this was added as explained in https://github.com/huggingface/transformers/pull/24565 - if you loaded a llama tokenizer from a GGUF file you can ignore this message.
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:01<00:01,  1.60s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.23s/it]Loading checkpoint shards: 100%|██████████| 2/2 [00:02<00:00,  1.28s/it]
+Loading model from ~/GLRD/EXPERIMENTS/final_results_dr/llama-7b-dr-0.15_hetero/glrd_llama-7b_r0.6_g50_cb8.pt
+Replacing modules:   0%|          | 0/224 [00:00<?, ?it/s]Replacing modules: 100%|██████████| 224/224 [00:00<00:00, 4533.44it/s]
+[u] step 0 val 1.95764
+[u] step 100/1554 val 1.39970 best 1.95764@0
+[u] step 200/1554 val 1.30571 best 1.30571@200
+[u] step 300/1554 val 1.27241 best 1.30571@200
+[u] step 400/1554 val 1.25329 best 1.25329@400
+[u] step 500/1554 val 1.24014 best 1.25329@400
+[u] step 600/1554 val 1.23003 best 1.23003@600
+[u] step 700/1554 val 1.22150 best 1.23003@600
+[u] step 800/1554 val 1.21657 best 1.21657@800
+[u] step 900/1554 val 1.21270 best 1.21657@800
+[u] step 1000/1554 val 1.20963 best 1.20963@1000
+[u] step 1100/1554 val 1.20574 best 1.20963@1000
+[u] step 1200/1554 val 1.20229 best 1.20229@1200
+[u] step 1300/1554 val 1.20063 best 1.20229@1200
+[u] step 1400/1554 val 1.19843 best 1.19843@1400
+[u] step 1500/1554 val 1.19714 best 1.19843@1400
+[u] step 1554/1554 val 1.19719 best 1.19719@1554
+[vt] step 0 val 1.19724
+[vt] step 100/1554 val 1.19735 best 1.19724@0
+[vt] step 200/1554 val 1.19833 best 1.19724@0
+[vt] step 300/1554 val 1.19776 best 1.19724@0
+[vt] step 400/1554 val 1.19722 best 1.19722@400
+[vt] step 500/1554 val 1.19686 best 1.19722@400
+[vt] step 600/1554 val 1.19611 best 1.19611@600
+[vt] step 700/1554 val 1.19489 best 1.19611@600
+[vt] step 800/1554 val 1.19726 best 1.19611@600
+[vt] step 900/1554 val 1.19610 best 1.19611@600
+[vt] step 1000/1554 val 1.19596 best 1.19596@1000
+[vt] step 1100/1554 val 1.19436 best 1.19596@1000
+[vt] step 1200/1554 val 1.19275 best 1.19275@1200
+[vt] step 1300/1554 val 1.19195 best 1.19275@1200
+[vt] step 1400/1554 val 1.19097 best 1.19097@1400
+[vt] step 1500/1554 val 1.19030 best 1.19097@1400
+[vt] step 1554/1554 val 1.19032 best 1.19032@1554
+saved ~/GLRD/EXPERIMENTS/revision_seeds/dglrd_update/dglrd7b_update_s42_r0.6.pt

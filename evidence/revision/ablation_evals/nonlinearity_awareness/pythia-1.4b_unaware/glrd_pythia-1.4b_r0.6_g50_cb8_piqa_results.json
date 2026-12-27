@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_pythia-1.4b_r0.6_g50_cb8",
+    "dataset_name": "piqa",
+    "accuracy": {
+        "piqa": {
+            "alias": "piqa",
+            "acc,none": 0.6055495103373232,
+            "acc_stderr,none": 0.011402931101558371,
+            "acc_norm,none": 0.6044613710554951,
+            "acc_norm_stderr,none": 0.011408384494565282
+        }
+    }
+}

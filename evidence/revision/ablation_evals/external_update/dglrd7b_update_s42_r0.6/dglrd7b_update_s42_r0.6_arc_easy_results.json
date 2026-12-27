@@ -1,0 +1,1 @@
+{"model_name": "dglrd7b_update_s42_r0.6", "dataset_name": "arc_easy", "accuracy": {"arc_easy": {"alias": "arc_easy", "acc,none": 0.6670875420875421, "acc_stderr,none": 0.00966995897839533, "acc_norm,none": 0.6464646464646465, "acc_norm_stderr,none": 0.009809728948151497}}}
