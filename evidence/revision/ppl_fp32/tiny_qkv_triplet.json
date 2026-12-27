@@ -1,6 +1,6 @@
 {
   "protocol": "full fp32 (weights, activations, logits, CE), float64 NLL accumulation",
-  "model_path": "~/GLRD/EXPERIMENTS/ablations/tinyllamaqkv_triplet/glrd_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_g50_cb8.pt",
+  "model_path": "~/GLRD/EXPERIMENTS/ablations/tinyllamaqkv_triplet_flashattn/glrd_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_g50_cb8.pt",
   "model_base": "TinyLlama/TinyLlama-1.1B-intermediate-step-1431k-3T",
   "loader": "svd",
   "seq_len": 2048,
@@ -10,17 +10,17 @@
   "max_batches": 0,
   "results": {
     "wikitext2": {
-      "ppl_fp32": 17.219645237900533,
+      "ppl_fp32": 17.235848990084126,
       "ntokens": 339802,
       "nseq": 166
     },
     "c4": {
-      "ppl_fp32": 51.9236000857229,
+      "ppl_fp32": 51.9269125417438,
       "ntokens": 1070581,
       "nseq": 523
     },
     "ptb": {
-      "ppl_fp32": 61.387536601180706,
+      "ppl_fp32": 61.44815170951655,
       "ntokens": 104397,
       "nseq": 51
     }
@@ -31,11 +31,11 @@
     "ptb": "full"
   },
   "timings_s": {
-    "load": 2.96553111076355,
-    "wikitext2": 29.212226152420044,
-    "c4": 78.41001105308533,
-    "ptb": 8.821112394332886,
-    "total": 119.41003513336182
+    "load": 3.7043871879577637,
+    "wikitext2": 57.2480046749115,
+    "c4": 78.15389728546143,
+    "ptb": 8.936278343200684,
+    "total": 148.0435984134674
   },
   "n_params": 707880960,
   "peak_vram_gb": 3.9697961807250977

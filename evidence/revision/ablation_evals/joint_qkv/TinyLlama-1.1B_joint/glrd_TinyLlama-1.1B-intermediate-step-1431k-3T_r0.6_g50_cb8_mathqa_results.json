@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_TinyLlama-1.1B-intermediate-step-1431k-3T_r0.6_g50_cb8",
+    "dataset_name": "mathqa",
+    "accuracy": {
+        "mathqa": {
+            "alias": "mathqa",
+            "acc,none": 0.21742043551088777,
+            "acc_stderr,none": 0.007551183476415317,
+            "acc_norm,none": 0.21708542713567838,
+            "acc_norm_stderr,none": 0.00754697852607161
+        }
+    }
+}
