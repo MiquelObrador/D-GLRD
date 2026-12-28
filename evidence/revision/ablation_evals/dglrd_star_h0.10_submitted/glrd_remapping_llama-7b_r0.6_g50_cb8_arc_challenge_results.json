@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_remapping_llama-7b_r0.6_g50_cb8",
+    "dataset_name": "arc_challenge",
+    "accuracy": {
+        "arc_challenge": {
+            "alias": "arc_challenge",
+            "acc,none": 0.36689419795221845,
+            "acc_stderr,none": 0.014084133118104296,
+            "acc_norm,none": 0.3993174061433447,
+            "acc_norm_stderr,none": 0.014312094557946709
+        }
+    }
+}

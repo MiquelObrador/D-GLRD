@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_remapping_llama-7b_r0.6_g50_cb8",
+    "dataset_name": "mathqa",
+    "accuracy": {
+        "mathqa": {
+            "alias": "mathqa",
+            "acc,none": 0.2606365159128978,
+            "acc_stderr,none": 0.008036134931668057,
+            "acc_norm,none": 0.25728643216080405,
+            "acc_norm_stderr,none": 0.008002389974493642
+        }
+    }
+}

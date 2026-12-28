@@ -1,0 +1,13 @@
+{
+    "model_name": "glrd_remapping_llama-7b_r0.6_g50_cb8",
+    "dataset_name": "arc_easy",
+    "accuracy": {
+        "arc_easy": {
+            "alias": "arc_easy",
+            "acc,none": 0.7239057239057239,
+            "acc_stderr,none": 0.009173559873835264,
+            "acc_norm,none": 0.6927609427609428,
+            "acc_norm_stderr,none": 0.009466688832475376
+        }
+    }
+}
