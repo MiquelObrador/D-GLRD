@@ -1,0 +1,1 @@
+{"model_name": "TinyLlama-1.1B-intermediate-step-1431k-3T", "dataset_name": "hellaswag", "accuracy": {"hellaswag": {"alias": "hellaswag", "acc,none": 0.4502091216889066, "acc_stderr,none": 0.00496497912092757, "acc_norm,none": 0.5905198167695678, "acc_norm_stderr,none": 0.00490732927027271}}}

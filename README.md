@@ -172,6 +172,7 @@ bash scripts/run_dglrd_remapping.sh \
 | Script | Experiment |
 |---|---|
 | `baselines/svd_llm.py` | SVD-LLM (W), adapted from the [official code](https://github.com/AIoT-MLSys-Lab/SVD-LLM) |
+| `baselines/svd_llm_lowmem.py` | the same with less host memory, used for LLaMA-13B |
 | `baselines/lora_factors.py` | SVD-LLM parameter update (`--stages u,vt --data alpaca`) and LoRA on the D-GLRD factors (`--init-ranks ... --stages u+vt --data calib`) |
 | `baselines/svd_llm_zca.py` | SVD-LLM with symmetric (ZCA) whitening |
 | `baselines/whitening_glrd.py` | Refinement initialized from the SVD-LLM factors |
@@ -282,4 +283,4 @@ If you use D-GLRD in your research, please cite:
 
 ## License
 
-This project is licensed under the MIT License — see [LICENSE](LICENSE) for details. `baselines/svd_llm.py` and `baselines/svd_llm_zca.py` are adapted from SVD-LLM and distributed under its Apache License 2.0 ([baselines/LICENSE-SVD-LLM](baselines/LICENSE-SVD-LLM)).
+This project is licensed under the MIT License — see [LICENSE](LICENSE) for details. `baselines/svd_llm.py`, `baselines/svd_llm_lowmem.py` and `baselines/svd_llm_zca.py` are adapted from SVD-LLM and distributed under its Apache License 2.0 ([baselines/LICENSE-SVD-LLM](baselines/LICENSE-SVD-LLM)).
