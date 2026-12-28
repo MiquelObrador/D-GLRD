@@ -1,0 +1,281 @@
+Loaded dynamic ranks from ~/GLRD/EXPERIMENTS/revision_seeds/conv_ftol1e-12/ranks/llama-7b_r0.4_h0.15_s42.json
+Flash SDP enabled: True
+Math SDP enabled: True
+Mem‑efficient SDP enabled: True
+Loading model: huggyllama/llama-7b...
+Number of parameters before compression: 6738415616
+Activation: 'silu'  |  act-func: aware  |  post-act calibration=enabled  |  joint-qkv: True  |  mlp-chunk-seqlen: 2048
+Loading calibration data...
+
+--- Starting Rolling Layer-wise Calibration ---
+Capturing initial embeddings and attention kwargs...
+Compressing model.layers.0.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 179
+Compressing model.layers.0.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 186
+Compressing model.layers.0.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 832
+Compressing model.layers.0.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 382
+Compressing model.layers.0.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 601
+Compressing model.layers.0.mlp.up_proj | Dims: (11008, 4096) | Low rank: 757
+Compressing model.layers.0.mlp.down_proj | Dims: (4096, 11008) | Low rank: 873
+[Layer 0] done | Peak CPU RAM so far: 47.59 GB
+Compressing model.layers.1.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 320
+Compressing model.layers.1.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 292
+Compressing model.layers.1.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 812
+Compressing model.layers.1.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 887
+Compressing model.layers.1.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 748
+Compressing model.layers.1.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1038
+Compressing model.layers.1.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1229
+[Layer 1] done | Peak CPU RAM so far: 48.63 GB
+Compressing model.layers.2.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 424
+Compressing model.layers.2.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 374
+Compressing model.layers.2.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1040
+Compressing model.layers.2.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1008
+Compressing model.layers.2.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 826
+Compressing model.layers.2.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1126
+Compressing model.layers.2.mlp.down_proj | Dims: (4096, 11008) | Low rank: 5
+[Layer 2] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.3.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 453
+Compressing model.layers.3.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 436
+Compressing model.layers.3.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1136
+Compressing model.layers.3.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 968
+Compressing model.layers.3.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 973
+Compressing model.layers.3.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1267
+Compressing model.layers.3.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1565
+[Layer 3] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.4.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 506
+Compressing model.layers.4.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 456
+Compressing model.layers.4.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1131
+Compressing model.layers.4.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1022
+Compressing model.layers.4.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 840
+Compressing model.layers.4.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1218
+Compressing model.layers.4.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1408
+[Layer 4] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.5.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 590
+Compressing model.layers.5.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 530
+Compressing model.layers.5.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1174
+Compressing model.layers.5.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 993
+Compressing model.layers.5.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 740
+Compressing model.layers.5.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1215
+Compressing model.layers.5.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1524
+[Layer 5] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.6.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 603
+Compressing model.layers.6.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 542
+Compressing model.layers.6.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1144
+Compressing model.layers.6.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1044
+Compressing model.layers.6.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 742
+Compressing model.layers.6.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1164
+Compressing model.layers.6.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1511
+[Layer 6] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.7.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 582
+Compressing model.layers.7.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 523
+Compressing model.layers.7.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1126
+Compressing model.layers.7.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1124
+Compressing model.layers.7.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 714
+Compressing model.layers.7.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1107
+Compressing model.layers.7.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1524
+[Layer 7] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.8.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 625
+Compressing model.layers.8.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 574
+Compressing model.layers.8.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1096
+Compressing model.layers.8.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1124
+Compressing model.layers.8.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 673
+Compressing model.layers.8.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1090
+Compressing model.layers.8.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1564
+[Layer 8] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.9.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 640
+Compressing model.layers.9.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 574
+Compressing model.layers.9.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1050
+Compressing model.layers.9.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1141
+Compressing model.layers.9.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 698
+Compressing model.layers.9.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1047
+Compressing model.layers.9.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1558
+[Layer 9] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.10.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 694
+Compressing model.layers.10.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 587
+Compressing model.layers.10.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1106
+Compressing model.layers.10.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1175
+Compressing model.layers.10.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 721
+Compressing model.layers.10.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1070
+Compressing model.layers.10.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1581
+[Layer 10] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.11.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 640
+Compressing model.layers.11.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 544
+Compressing model.layers.11.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1196
+Compressing model.layers.11.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1260
+Compressing model.layers.11.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 696
+Compressing model.layers.11.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1015
+Compressing model.layers.11.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1620
+[Layer 11] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.12.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 693
+Compressing model.layers.12.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 582
+Compressing model.layers.12.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1202
+Compressing model.layers.12.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1202
+Compressing model.layers.12.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 684
+Compressing model.layers.12.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1074
+Compressing model.layers.12.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1649
+[Layer 12] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.13.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 724
+Compressing model.layers.13.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 619
+Compressing model.layers.13.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1250
+Compressing model.layers.13.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1184
+Compressing model.layers.13.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 747
+Compressing model.layers.13.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1097
+Compressing model.layers.13.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1695
+[Layer 13] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.14.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 709
+Compressing model.layers.14.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 612
+Compressing model.layers.14.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1257
+Compressing model.layers.14.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1243
+Compressing model.layers.14.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 797
+Compressing model.layers.14.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1136
+Compressing model.layers.14.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1692
+[Layer 14] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.15.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 722
+Compressing model.layers.15.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 600
+Compressing model.layers.15.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1331
+Compressing model.layers.15.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1242
+Compressing model.layers.15.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 807
+Compressing model.layers.15.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1111
+Compressing model.layers.15.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1676
+[Layer 15] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.16.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 721
+Compressing model.layers.16.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 609
+Compressing model.layers.16.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1336
+Compressing model.layers.16.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1206
+Compressing model.layers.16.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 783
+Compressing model.layers.16.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1107
+Compressing model.layers.16.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1717
+[Layer 16] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.17.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 739
+Compressing model.layers.17.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 627
+Compressing model.layers.17.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1336
+Compressing model.layers.17.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1271
+Compressing model.layers.17.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 801
+Compressing model.layers.17.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1132
+Compressing model.layers.17.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1713
+[Layer 17] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.18.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 724
+Compressing model.layers.18.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 625
+Compressing model.layers.18.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1347
+Compressing model.layers.18.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1281
+Compressing model.layers.18.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 859
+Compressing model.layers.18.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1161
+Compressing model.layers.18.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1709
+[Layer 18] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.19.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 736
+Compressing model.layers.19.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 637
+Compressing model.layers.19.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1364
+Compressing model.layers.19.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1171
+Compressing model.layers.19.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 863
+Compressing model.layers.19.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1163
+Compressing model.layers.19.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1686
+[Layer 19] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.20.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 754
+Compressing model.layers.20.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 667
+Compressing model.layers.20.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1346
+Compressing model.layers.20.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1241
+Compressing model.layers.20.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 871
+Compressing model.layers.20.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1147
+Compressing model.layers.20.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1683
+[Layer 20] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.21.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 758
+Compressing model.layers.21.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 656
+Compressing model.layers.21.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1374
+Compressing model.layers.21.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1165
+Compressing model.layers.21.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 892
+Compressing model.layers.21.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1171
+Compressing model.layers.21.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1687
+[Layer 21] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.22.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 803
+Compressing model.layers.22.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 734
+Compressing model.layers.22.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1352
+Compressing model.layers.22.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1041
+Compressing model.layers.22.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 952
+Compressing model.layers.22.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1210
+Compressing model.layers.22.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1690
+[Layer 22] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.23.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 772
+Compressing model.layers.23.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 682
+Compressing model.layers.23.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1393
+Compressing model.layers.23.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 921
+Compressing model.layers.23.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 974
+Compressing model.layers.23.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1220
+Compressing model.layers.23.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1729
+[Layer 23] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.24.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 835
+Compressing model.layers.24.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 717
+Compressing model.layers.24.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1419
+Compressing model.layers.24.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1272
+Compressing model.layers.24.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 1012
+Compressing model.layers.24.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1263
+Compressing model.layers.24.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1739
+[Layer 24] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.25.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 876
+Compressing model.layers.25.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 769
+Compressing model.layers.25.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1453
+Compressing model.layers.25.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1261
+Compressing model.layers.25.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 1015
+Compressing model.layers.25.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1260
+Compressing model.layers.25.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1760
+[Layer 25] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.26.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 891
+Compressing model.layers.26.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 792
+Compressing model.layers.26.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1450
+Compressing model.layers.26.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1287
+Compressing model.layers.26.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 1029
+Compressing model.layers.26.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1260
+Compressing model.layers.26.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1742
+[Layer 26] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.27.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 897
+Compressing model.layers.27.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 799
+Compressing model.layers.27.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1454
+Compressing model.layers.27.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1192
+Compressing model.layers.27.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 1011
+Compressing model.layers.27.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1210
+Compressing model.layers.27.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1745
+[Layer 27] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.28.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 835
+Compressing model.layers.28.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 719
+Compressing model.layers.28.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1462
+Compressing model.layers.28.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1089
+Compressing model.layers.28.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 981
+Compressing model.layers.28.mlp.up_proj | Dims: (11008, 4096) | Low rank: 1108
+Compressing model.layers.28.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1656
+[Layer 28] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.29.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 847
+Compressing model.layers.29.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 742
+Compressing model.layers.29.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1482
+Compressing model.layers.29.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1105
+Compressing model.layers.29.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 914
+Compressing model.layers.29.mlp.up_proj | Dims: (11008, 4096) | Low rank: 937
+Compressing model.layers.29.mlp.down_proj | Dims: (4096, 11008) | Low rank: 1498
+[Layer 29] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.30.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 809
+Compressing model.layers.30.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 704
+Compressing model.layers.30.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1442
+Compressing model.layers.30.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 1047
+Compressing model.layers.30.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 770
+Compressing model.layers.30.mlp.up_proj | Dims: (11008, 4096) | Low rank: 731
+Compressing model.layers.30.mlp.down_proj | Dims: (4096, 11008) | Low rank: 625
+[Layer 30] done | Peak CPU RAM so far: 48.89 GB
+Compressing model.layers.31.self_attn.q_proj | Dims: (4096, 4096) | Low rank: 685
+Compressing model.layers.31.self_attn.k_proj | Dims: (4096, 4096) | Low rank: 563
+Compressing model.layers.31.self_attn.v_proj | Dims: (4096, 4096) | Low rank: 1313
+Compressing model.layers.31.self_attn.o_proj | Dims: (4096, 4096) | Low rank: 598
+Compressing model.layers.31.mlp.gate_proj | Dims: (11008, 4096) | Low rank: 420
+Compressing model.layers.31.mlp.up_proj | Dims: (11008, 4096) | Low rank: 467
+Compressing model.layers.31.mlp.down_proj | Dims: (4096, 11008) | Low rank: 188
+[Layer 31] done | Peak CPU RAM so far: 48.89 GB
+
+--- Layer-wise Calibration Complete ---
+
+========================================
+--- PERFORMANCE METRICS ---
+Total Execution Time : 5h 3m 56.05s
+Peak VRAM Allocated  : 3.87 GB
+Peak VRAM Reserved   : 4.79 GB
+Peak CPU RAM         : 48.89 GB
+========================================
+
+
+Model size after compression (fp16): 5.31 GB
+Compression ratio: 0.42

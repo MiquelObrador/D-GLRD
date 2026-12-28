@@ -1,0 +1,24 @@
+Loading whitened SVD cache from ~/GLRD/EXPERIMENTS/revision_seeds/caches/llama7b-whitened_s42_n128.pt...
+Total Params: 6476005376, Target Params: 2590402150
+
+Step 2: Fit the Spline (Continuous Proxy)
+
+Step 3 & 4: Running SciPy Solver...
+Optimization terminated successfully    (Exit mode 0)
+            Current function value: -206.96941675752817
+            Iterations: 131
+            Function evaluations: 139
+            Gradient evaluations: 131
+Optimization Success: True
+Message: Optimization terminated successfully
+
+Step 5: Target Rank Extraction (Greedy Rounding)
+
+Greedy Rounding (Decreasing):   0%|          | 0/6042 [00:00<?, ?it/s]
+Greedy Rounding (Decreasing): 8192it [00:00, 121843043.86it/s]        
+Target Budget Params: 2590402150
+Extracted Discrete Params: 2590400000
+Rank Heterogeneity (Std Dev of ratios): 0.150000
+Peak VRAM Allocated: 0.000 GB
+Peak VRAM Reserved: 0.000 GB
+Peak CPU RAM: 0.711 GB
