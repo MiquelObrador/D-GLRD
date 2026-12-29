@@ -1,0 +1,1 @@
+{"model_name": "convP2-31_r0.6", "dataset_name": "hellaswag", "accuracy": {"hellaswag": {"alias": "hellaswag", "acc,none": 0.4131647082254531, "acc_stderr,none": 0.004913955705080124, "acc_norm,none": 0.5540728938458475, "acc_norm_stderr,none": 0.004960516570284905}}}

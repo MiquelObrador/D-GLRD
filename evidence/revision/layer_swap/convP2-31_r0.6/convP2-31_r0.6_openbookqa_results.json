@@ -1,0 +1,1 @@
+{"model_name": "convP2-31_r0.6", "dataset_name": "openbookqa", "accuracy": {"openbookqa": {"alias": "openbookqa", "acc,none": 0.228, "acc_stderr,none": 0.018781306529363197, "acc_norm,none": 0.366, "acc_norm_stderr,none": 0.021564276850201614}}}

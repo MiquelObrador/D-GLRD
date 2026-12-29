@@ -1,0 +1,1 @@
+{"model_name": "convP2-31_r0.6", "dataset_name": "winogrande", "accuracy": {"winogrande": {"alias": "winogrande", "acc,none": 0.632991318074191, "acc_stderr,none": 0.013546284512919643}}}

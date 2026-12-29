@@ -1,0 +1,1 @@
+{"model_name": "paperC2-31_r0.6", "dataset_name": "winogrande", "accuracy": {"winogrande": {"alias": "winogrande", "acc,none": 0.6148382004735596, "acc_stderr,none": 0.013676821287521424}}}

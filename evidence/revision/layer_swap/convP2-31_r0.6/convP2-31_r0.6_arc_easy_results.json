@@ -1,0 +1,1 @@
+{"model_name": "convP2-31_r0.6", "dataset_name": "arc_easy", "accuracy": {"arc_easy": {"alias": "arc_easy", "acc,none": 0.6174242424242424, "acc_stderr,none": 0.009972837790531477, "acc_norm,none": 0.5909090909090909, "acc_norm_stderr,none": 0.010088775152615779}}}

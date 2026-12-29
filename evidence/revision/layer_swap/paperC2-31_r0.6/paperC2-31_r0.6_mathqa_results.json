@@ -1,0 +1,1 @@
+{"model_name": "paperC2-31_r0.6", "dataset_name": "mathqa", "accuracy": {"mathqa": {"alias": "mathqa", "acc,none": 0.24723618090452262, "acc_stderr,none": 0.007897433402182895, "acc_norm,none": 0.24857621440536012, "acc_norm_stderr,none": 0.007911755262023756}}}

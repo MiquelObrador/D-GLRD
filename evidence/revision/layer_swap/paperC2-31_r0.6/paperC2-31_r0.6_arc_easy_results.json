@@ -1,0 +1,1 @@
+{"model_name": "paperC2-31_r0.6", "dataset_name": "arc_easy", "accuracy": {"arc_easy": {"alias": "arc_easy", "acc,none": 0.6043771043771043, "acc_stderr,none": 0.01003374139343099, "acc_norm,none": 0.571969696969697, "acc_norm_stderr,none": 0.010152943316426272}}}

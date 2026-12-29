@@ -1,0 +1,1 @@
+{"model_name": "paperC2-31_r0.6", "dataset_name": "hellaswag", "accuracy": {"hellaswag": {"alias": "hellaswag", "acc,none": 0.3933479386576379, "acc_stderr,none": 0.004874945833947073, "acc_norm,none": 0.526090420235013, "acc_norm_stderr,none": 0.004982983592459192}}}

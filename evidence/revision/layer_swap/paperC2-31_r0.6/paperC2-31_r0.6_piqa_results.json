@@ -1,0 +1,1 @@
+{"model_name": "paperC2-31_r0.6", "dataset_name": "piqa", "accuracy": {"piqa": {"alias": "piqa", "acc,none": 0.6561479869423286, "acc_stderr,none": 0.011082356277961393, "acc_norm,none": 0.6588683351468988, "acc_norm_stderr,none": 0.011061289443962712}}}
